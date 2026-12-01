@@ -10,6 +10,7 @@ import type {
   Message,
   PatientProfile,
   ReportInsight,
+  ReportListItem,
   SafetyFlag,
   SafetyLevel,
   SessionSummary,
@@ -22,6 +23,7 @@ function clone<T>(value: T): T {
 let sessions: SessionSummary[] = clone(DEMO_SESSIONS);
 let demoProfile: PatientProfile = clone(DEMO_PROFILE);
 let demoMemories: Memory[] = clone(DEMO_MEMORIES);
+let demoReports: ReportInsight[] = [clone(DEMO_REPORT)];
 const transcripts = new Map<string, Message[]>(
   Object.entries(DEMO_TRANSCRIPTS).map(([id, messages]) => [id, clone(messages)]),
 );
@@ -108,8 +110,26 @@ export function deleteDemoSession(sessionId: string): void {
   transcripts.delete(sessionId);
 }
 
-export function loadDemoReport(filename?: string): ReportInsight {
+export function loadSampleReport(filename?: string): ReportInsight {
   const report = clone(DEMO_REPORT);
   if (filename) report.filename = filename;
   return report;
+}
+
+export function loadDemoReports(): ReportListItem[] {
+  return clone(demoReports)
+    .sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    )
+    .map(({ markers, ...rest }) => ({ ...rest, marker_count: markers.length }));
+}
+
+export function findDemoReport(id: string): ReportInsight | null {
+  const report = demoReports.find((item) => item.id === id);
+  return report ? clone(report) : null;
+}
+
+/** One store behind both the report page and the inline upload in the conversation. */
+export function saveDemoReport(report: ReportInsight): void {
+  demoReports = [clone(report), ...demoReports.filter((item) => item.id !== report.id)];
 }

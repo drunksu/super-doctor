@@ -4,9 +4,7 @@ import { FileText, LoaderCircle, UploadCloud } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
-const MAX_BYTES = 10 * 1024 * 1024;
+import { REPORT_ACCEPT, validateReportFile } from "@/lib/report-upload";
 
 export type UploadZoneProps = {
   onFile: (file: File) => void;
@@ -28,19 +26,9 @@ export function UploadZone({
   const [error, setError] = useState<string | null>(null);
 
   const validate = (file: File): boolean => {
-    const name = file.name.toLowerCase();
-    const allowed =
-      name.endsWith(".pdf") ||
-      name.endsWith(".png") ||
-      name.endsWith(".jpg") ||
-      name.endsWith(".jpeg") ||
-      ["application/pdf", "image/png", "image/jpeg"].includes(file.type);
-    if (!allowed) {
-      setError("仅支持 PDF、PNG、JPG 格式");
-      return false;
-    }
-    if (file.size > MAX_BYTES) {
-      setError("文件超过 10 MB，请压缩后重试");
+    const error = validateReportFile(file);
+    if (error) {
+      setError(error);
       return false;
     }
     setError(null);
@@ -65,7 +53,7 @@ export function UploadZone({
         <input
           ref={inputRef}
           type="file"
-          accept={ACCEPT}
+          accept={REPORT_ACCEPT}
           className="sr-only"
           aria-label="上传报告文件"
           onChange={(event) => {
@@ -113,7 +101,7 @@ export function UploadZone({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT}
+        accept={REPORT_ACCEPT}
         className="sr-only"
         aria-label="上传报告文件"
         onChange={(event) => {
@@ -137,7 +125,7 @@ export function UploadZone({
         {busy ? "正在上传报告…" : "拖拽报告到这里"}
       </h3>
       <p className="mt-1 max-w-[340px] text-[12.5px] leading-relaxed text-muted">
-        支持 PDF、PNG、JPG，单个文件不超过 10 MB。上传后会自动识别指标并生成通俗解读。
+        支持 PDF 或图片，单个文件不超过 10 MB；图片报告暂不支持自动识别。
       </p>
 
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
