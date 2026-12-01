@@ -25,6 +25,7 @@ import {
   saveDemoReport,
 } from "@/lib/demo-store";
 import { MARKER_STATUS_META, formatDate } from "@/lib/format";
+import { loadModelConfig } from "@/lib/model-config";
 import {
   IMAGE_REPORT_GUIDANCE,
   isImageReport,
@@ -190,9 +191,12 @@ export default function ReportsPage() {
         return;
       }
       if (isImageReport(file)) {
-        setPhase("failed");
-        setError(IMAGE_REPORT_GUIDANCE);
-        return;
+        const config = loadModelConfig();
+        if (mode !== "live" || config?.vision === false) {
+          setPhase("failed");
+          setError(IMAGE_REPORT_GUIDANCE);
+          return;
+        }
       }
 
       if (mode !== "live") {

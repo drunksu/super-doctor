@@ -11,6 +11,7 @@ import type {
   SessionSummary,
   User,
 } from "./types";
+import { modelRequestHeaders, type ModelConfig } from "./model-config";
 
 export const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000/api"
@@ -28,6 +29,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   rate_limited: "请求过于频繁，请稍后再试",
   file_too_large: "文件超过 10 MB 限制",
   unsupported_file: "仅支持 PDF、PNG、JPG 格式",
+  unsupported_image: "图片报告暂不支持自动识别，请上传 PDF，或把关键数值直接粘贴到对话框。",
+  image_unreadable: "这张图片没能识别出检验数值，请上传 PDF，或把关键数值直接粘贴到对话框。",
+  model_config_incomplete: "模型配置不完整，请检查接入信息",
+  model_config_invalid: "模型地址无效，请检查 Base URL",
   bad_request: "请求参数有误",
   upstream_unavailable: "模型服务暂时不可用，请稍后重试",
   network: "无法连接服务器，请确认后端已启动",
@@ -108,6 +113,7 @@ type RequestOptions = {
   auth?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
+  extraHeaders?: Record<string, string>;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -117,6 +123,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     auth = true,
     timeoutMs = 20_000,
     signal: externalSignal,
+    extraHeaders,
   } = options;
 
   const controller = new AbortController();
@@ -128,6 +135,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (auth) {
     const token = getToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
+  }
+  for (const [name, value] of Object.entries(extraHeaders ?? {})) {
+    headers.set(name, value);
   }
 
   let payload: BodyInit | undefined;
@@ -264,6 +274,7 @@ export function uploadReport(file: File): Promise<UploadReportResponse> {
     method: "POST",
     body: form,
     timeoutMs: 60_000,
+    extraHeaders: modelRequestHeaders(),
   });
 }
 
@@ -274,6 +285,21 @@ export function getReport(reportId: string): Promise<ReportInsight> {
 export async function listReports(): Promise<ReportListItem[]> {
   const data = await request<{ reports: ReportListItem[] }>("/reports");
   return data.reports;
+}
+
+export type ModelTestResult = {
+  ok: boolean;
+  vision: boolean;
+  latency_ms: number;
+  message: string;
+};
+
+export function testModelConnection(config: ModelConfig): Promise<ModelTestResult> {
+  return request<ModelTestResult>("/model/test", {
+    method: "POST",
+    timeoutMs: 60_000,
+    extraHeaders: modelRequestHeaders(config),
+  });
 }
 
 /* ------------------------------------------------------------------ */

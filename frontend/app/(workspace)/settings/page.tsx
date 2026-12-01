@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAppMode } from "@/components/app-mode-provider";
 import { EditorialHero, Masthead, SectionNo } from "@/components/editorial";
+import { InfoTip } from "@/components/info-tip";
 import { PageFooter } from "@/components/page-footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,9 @@ import {
   deleteMemory,
   listMemories,
   storeUser,
+  testModelConnection,
   updateProfile,
+  type ModelTestResult,
 } from "@/lib/api";
 import {
   deleteDemoMemory,
@@ -24,6 +27,17 @@ import {
   saveDemoProfile,
 } from "@/lib/demo-store";
 import { formatRelativeTime } from "@/lib/format";
+import {
+  MODEL_PROVIDERS,
+  clearModelConfig,
+  defaultModelConfig,
+  loadModelConfig,
+  maskKey,
+  providerPreset,
+  saveModelConfig,
+  validateModelConfig,
+  type ModelConfig as ModelAccessConfig,
+} from "@/lib/model-config";
 import type { Memory, PatientProfile } from "@/lib/types";
 
 type FormState = {
@@ -77,6 +91,19 @@ export default function SettingsPage() {
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [memoryError, setMemoryError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [model, setModel] = useState<ModelAccessConfig>(defaultModelConfig);
+  const [modelSaved, setModelSaved] = useState(false);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [modelTest, setModelTest] = useState<ModelTestResult | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    const stored = loadModelConfig();
+    if (stored) {
+      setModel(stored);
+      setModelSaved(true);
+    }
+  }, []);
 
   useEffect(() => {
     setForm(toForm(isLive ? (user?.profile ?? null) : loadDemoProfile()));
@@ -176,6 +203,91 @@ export default function SettingsPage() {
       setMemoryError("删除失败，请稍后重试");
     } finally {
       setRemovingId(null);
+    }
+  };
+
+  const updateModel = (patch: Partial<ModelAccessConfig>) => {
+    setModel((previous) => ({ ...previous, ...patch }));
+    setModelSaved(false);
+    setModelError(null);
+    setModelTest(null);
+  };
+
+  const selectProvider = (id: string) => {
+    const preset = providerPreset(id);
+    setModel((previous) => ({
+      ...previous,
+      provider: id,
+      baseUrl: preset?.baseUrl ?? "",
+      model: preset?.models[0]?.id ?? "",
+      vision: preset?.models[0]?.vision ?? preset?.vision ?? null,
+    }));
+    setModelSaved(false);
+    setModelError(null);
+    setModelTest(null);
+  };
+
+  const selectModelName = (value: string) => {
+    const preset = providerPreset(model.provider);
+    const match = preset?.models.find((option) => option.id === value);
+    updateModel({ model: value, vision: match ? match.vision : null });
+  };
+
+  const saveAccess = () => {
+    const invalid = validateModelConfig(model);
+    if (invalid) {
+      setModelError(invalid);
+      return;
+    }
+    const normalized: ModelAccessConfig = {
+      ...model,
+      apiKey: model.apiKey.trim(),
+      baseUrl: model.baseUrl.trim(),
+      model: model.model.trim(),
+    };
+    saveModelConfig(normalized);
+    setModel(normalized);
+    setModelSaved(true);
+    setModelError(null);
+    setModelTest(null);
+  };
+
+  const clearAccess = () => {
+    clearModelConfig();
+    setModel(defaultModelConfig());
+    setModelSaved(false);
+    setModelError(null);
+    setModelTest(null);
+  };
+
+  const testAccess = async () => {
+    if (!isLive) {
+      setModelError("请先登录，再测试模型连接");
+      return;
+    }
+    const invalid = validateModelConfig(model);
+    if (invalid) {
+      setModelError(invalid);
+      return;
+    }
+    setTesting(true);
+    setModelError(null);
+    setModelTest(null);
+    try {
+      const result = await testModelConnection({
+        ...model,
+        apiKey: model.apiKey.trim(),
+        baseUrl: model.baseUrl.trim(),
+        model: model.model.trim(),
+      });
+      setModelTest(result);
+      if (result.ok) {
+        setModel((previous) => ({ ...previous, vision: result.vision }));
+      }
+    } catch (error) {
+      setModelError(error instanceof ApiError ? error.message : "测试失败，请稍后重试");
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -414,11 +526,156 @@ export default function SettingsPage() {
                 ) : null}
               </div>
             </section>
+
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>03</SectionNo>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-serif text-[18px] font-bold text-ink">模型接入</h2>
+                    <InfoTip text="API Key 只保存在本机浏览器，不会写入服务端数据库或日志；调用模型时随请求临时携带。" />
+                  </div>
+                  {modelSaved ? (
+                    <span className="inline-flex items-center gap-1 text-[12.5px] text-muted">
+                      <Check className="size-3 text-brand" aria-hidden />
+                      已保存
+                    </span>
+                  ) : null}
+                </div>
+
+                {!model.apiKey.trim() && !(isLive && health?.model_mode === "live") ? (
+                  <p className="mt-1 text-[12.5px] text-muted">接入模型后启用完整功能</p>
+                ) : null}
+                {!model.apiKey.trim() && isLive && health?.model_mode === "live" ? (
+                  <p className="mt-1 text-[12.5px] text-muted">当前使用部署者默认模型</p>
+                ) : null}
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="modelProvider" className={labelClass}>
+                      厂商
+                    </label>
+                    <select
+                      id="modelProvider"
+                      className={selectClass}
+                      value={model.provider}
+                      onChange={(event) => selectProvider(event.target.value)}
+                    >
+                      {MODEL_PROVIDERS.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="modelName" className={labelClass}>
+                      模型名
+                    </label>
+                    <Input
+                      id="modelName"
+                      list="model-suggestions"
+                      value={model.model}
+                      onChange={(event) => selectModelName(event.target.value)}
+                      placeholder="例如 glm-4.6"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <datalist id="model-suggestions">
+                      {providerPreset(model.provider)?.models.map((option) => (
+                        <option key={option.id} value={option.id} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <label htmlFor="modelBaseUrl" className={labelClass}>
+                    Base URL
+                  </label>
+                  <Input
+                    id="modelBaseUrl"
+                    value={model.baseUrl}
+                    onChange={(event) => updateModel({ baseUrl: event.target.value })}
+                    placeholder="https://…/v1"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+
+                <div className="mt-3">
+                  <label htmlFor="modelKey" className={labelClass}>
+                    API Key
+                  </label>
+                  <Input
+                    id="modelKey"
+                    type="password"
+                    value={model.apiKey}
+                    onChange={(event) => updateModel({ apiKey: event.target.value })}
+                    placeholder="粘贴 API Key，只保存在本机浏览器"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                  />
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={saveAccess}
+                    className="h-8"
+                  >
+                    保存接入
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void testAccess()}
+                    loading={testing}
+                    className="h-8"
+                  >
+                    测试连接
+                  </Button>
+                  {model.apiKey || modelSaved ? (
+                    <button
+                      type="button"
+                      onClick={clearAccess}
+                      className="text-[12.5px] text-muted transition-colors hover:text-ink"
+                    >
+                      清除接入
+                    </button>
+                  ) : null}
+                </div>
+
+                {modelTest ? (
+                  <p className="mt-3 text-[12.5px] text-ink">
+                    {modelTest.message}
+                    {modelTest.ok ? ` · ${modelTest.latency_ms} ms` : ""}
+                  </p>
+                ) : null}
+                {modelError ? (
+                  <p
+                    role="alert"
+                    className="mt-2 border-l-2 border-line-strong pl-3 text-[12.5px] leading-[1.7] text-ink"
+                  >
+                    {modelError}
+                  </p>
+                ) : null}
+                {modelSaved ? (
+                  <p className="mt-2 text-[12.5px] text-faint">
+                    已接入 {providerPreset(model.provider)?.name ?? model.provider} ·{" "}
+                    {maskKey(model.apiKey)}
+                  </p>
+                ) : null}
+              </div>
+            </section>
           </div>
 
           <div>
             <section className="flex items-start gap-5 border-b border-line py-6">
-              <SectionNo>03</SectionNo>
+              <SectionNo>04</SectionNo>
               <div className="min-w-0 flex-1">
                 <h2 className="font-serif text-[18px] font-bold text-ink">账号</h2>
                 {user ? (
@@ -461,7 +718,7 @@ export default function SettingsPage() {
             </section>
 
             <section className="flex items-start gap-5 border-b border-line py-6">
-              <SectionNo>04</SectionNo>
+              <SectionNo>05</SectionNo>
               <div className="min-w-0 flex-1">
                 <h2 className="font-serif text-[18px] font-bold text-ink">关于</h2>
                 <dl className="mt-2">
@@ -474,11 +731,13 @@ export default function SettingsPage() {
                   <div className="flex items-center justify-between gap-3 py-2 text-[13px]">
                     <dt className="text-muted">运行模式</dt>
                     <dd className="text-ink">
-                      {isLive
-                        ? health?.model_mode === "mock"
-                          ? "离线演示"
-                          : "实时"
-                        : "本地演示"}
+                      {model.apiKey.trim()
+                        ? "用户接入"
+                        : isLive
+                          ? health?.model_mode === "mock"
+                            ? "离线演示"
+                            : "部署者默认"
+                          : "本地演示"}
                     </dd>
                   </div>
                 </dl>

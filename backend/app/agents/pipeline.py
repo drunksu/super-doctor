@@ -36,6 +36,7 @@ from app.agents.guard import SentenceGuard
 from app.agents.models import model_label
 from app.agents.prompts import DISCLAIMER
 from app.agents.schemas import INTAKE_SLOTS, SLOT_LABELS, RouteDecision
+from app.model_config import ModelConfig
 from app.rag import citations_from, format_hits, search
 from app.safety.rules import SafetyAssessment, assess, merge
 
@@ -80,6 +81,7 @@ class TurnContext:
     summary: str | None = None
     session_id: str = ""
     trace_id: str = ""
+    model_config: ModelConfig | None = None
     # Set only by the eval harness: it needs a one-shot "advise" turn to compare answer
     # quality against a single-agent baseline without the triage stage in the way.
     force_route: str | None = None
@@ -381,7 +383,7 @@ async def stream_turn(ctx: TurnContext, result: TurnResult) -> AsyncIterator[Eve
             _context_block(ctx)
             + "\n\n【本轮任务】只问一个最关键的缺口问题，并说明为什么问。不要给建议，不要复述已知信息。"
         )
-        async for event in _stream_agent(triage_agent(), prompt, result, agent_id="triage"):
+        async for event in _stream_agent(triage_agent(ctx.model_config), prompt, result, agent_id="triage"):
             yield event
 
     elif decision.action == "advise":
@@ -409,7 +411,7 @@ async def stream_turn(ctx: TurnContext, result: TurnResult) -> AsyncIterator[Eve
             + format_hits(hits)
             + "\n\n【本轮任务】按固定结构给出分诊建议与健康指导；每条医学结论标注来源 id。"
         )
-        async for event in _stream_agent(clinician_agent(), prompt, result, agent_id="clinician"):
+        async for event in _stream_agent(clinician_agent(ctx.model_config), prompt, result, agent_id="clinician"):
             yield event
 
         valid_ids = {citation["id"] for citation in citations}
@@ -440,7 +442,7 @@ async def stream_turn(ctx: TurnContext, result: TurnResult) -> AsyncIterator[Eve
         result.agent = "supervisor"
         result.agents.append("supervisor")
         prompt = f"用户说：{ctx.user_text}\n请简短回应。"
-        async for event in _stream_agent(smalltalk_agent(), prompt, result, agent_id="supervisor"):
+        async for event in _stream_agent(smalltalk_agent(ctx.model_config), prompt, result, agent_id="supervisor"):
             yield event
 
     # 4 — post-processing ------------------------------------------------------------
@@ -459,7 +461,7 @@ async def stream_turn(ctx: TurnContext, result: TurnResult) -> AsyncIterator[Eve
         result.text = "抱歉，这一轮没能生成有效回复。你可以换个说法再描述一次，或直接告诉我最困扰你的症状。"
 
     result.safety = merged.as_dict()
-    result.model = model_label("supervisor" if result.agent == "supervisor" else "worker")
+    result.model = model_label("supervisor" if result.agent == "supervisor" else "worker", ctx.model_config)
     yield ("intake", intake_snapshot(result.intake))
 
 
@@ -469,7 +471,7 @@ async def _extract_intake(ctx: TurnContext) -> dict[str, str]:
             f"【已有槽位】{_intake_block(ctx.intake)}\n"
             f"【本轮用户输入】{ctx.user_text}\n\n只抽取本轮输入里的信息。"
         )
-        run = await intake_agent().run(prompt)
+        run = await intake_agent(ctx.model_config).run(prompt)
         data = run.output
         patch: dict[str, str] = {}
         for slot, value in (data.captured or {}).items():
@@ -512,7 +514,7 @@ async def _supervised_route(ctx: TurnContext, result: TurnResult) -> tuple[Route
         + "\n\n请判断这一轮应该由谁处理。"
     )
     try:
-        run = await supervisor_agent().run(prompt)
+        run = await supervisor_agent(ctx.model_config).run(prompt)
         decision = run.output
         usage = run.usage
         result.input_tokens += int(getattr(usage, "request_tokens", 0) or 0)

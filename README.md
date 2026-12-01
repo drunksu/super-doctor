@@ -185,6 +185,10 @@ docker compose up --build     # web :3000 · api :8000
 
 **没有 API Key 也能跑**：`MODEL_MODE=auto` 会自动进入离线演示模式（脚本化对话、同样的 SSE 协议），`/api/health` 会如实返回 `model_mode: mock`——演的不是模型，是产品。
 
+### 模型接入
+
+设置页可以接入自己的模型：选择厂商（DeepSeek、智谱、通义、Kimi、千帆、MiniMax、豆包、星火、阶跃）或自定义 OpenAI 兼容端点，填写 Base URL、模型名与 API Key。Key 只保存在浏览器 localStorage，调用时随请求临时携带；服务端不落盘、不写日志。部署者的 `DEEPSEEK_API_KEY` 只作为用户未自配时的默认通道。
+
 ---
 
 ## 界面

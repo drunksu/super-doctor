@@ -18,8 +18,8 @@ import re
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db.models import Memory, PatientProfile, User
+from app.model_config import ModelConfig, redact
 
 log = logging.getLogger("super-doctor.memory.long")
 
@@ -119,9 +119,14 @@ async def touch(db: AsyncSession, user_id: str, memories: list[str]) -> None:
         row.last_used_at = now
 
 
-async def extract_and_store(user_id: str, conversation: str) -> None:
+async def extract_and_store(
+    user_id: str,
+    conversation: str,
+    model_config: ModelConfig | None = None,
+) -> None:
     """Background extraction with the fast model. Failures are logged, never raised."""
-    if not settings.live_model_enabled:
+    config = model_config or ModelConfig()
+    if not config.enabled:
         return
 
     from pydantic_ai import Agent
@@ -130,7 +135,7 @@ async def extract_and_store(user_id: str, conversation: str) -> None:
     from app.agents.prompts import MEMORY_PROMPT
     from app.db.session import SessionFactory
 
-    model = get_model("supervisor")
+    model = get_model("supervisor", config)
     if model is None:
         return
     try:
@@ -138,7 +143,7 @@ async def extract_and_store(user_id: str, conversation: str) -> None:
         result = await agent.run(conversation[-4000:])
         raw = result.output.strip()
     except Exception as exc:  # noqa: BLE001
-        log.warning("memory extraction failed: %s", exc)
+        log.warning("memory extraction failed: %s", redact(str(exc), config.api_key)[:160])
         return
     if not raw or raw.upper().startswith("NONE"):
         return

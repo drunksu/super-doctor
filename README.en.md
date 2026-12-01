@@ -173,6 +173,14 @@ Sign in with `demo@superdoctor.ai` / `demo1234`. API docs: <http://127.0.0.1:800
 Docker: `cp .env.example .env && docker compose up --build`. The compose file is provided but
 was not exercised on the author's machine (no Docker there); the local path is verified.
 
+### Bring your own model
+
+Settings accepts a user-supplied model: pick a preset (DeepSeek, Zhipu, Qwen, Kimi, Qianfan,
+MiniMax, Doubao, Spark, StepFun) or a custom OpenAI-compatible endpoint, then enter the Base
+URL, model and API key. The key is stored in browser localStorage only and sent per request;
+the server neither persists nor logs it. The deployment's `DEEPSEEK_API_KEY` is only the
+fallback when the user has not configured one.
+
 **No API key?** `MODEL_MODE=auto` falls back to a scripted offline demo with the same SSE
 contract, and `/api/health` reports `model_mode: mock` — it never pretends to be a model.
 
