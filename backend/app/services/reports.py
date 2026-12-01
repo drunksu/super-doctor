@@ -27,7 +27,12 @@ def is_image_filename(filename: str) -> bool:
 
 
 def image_media_type(filename: str) -> str:
-    return "image/png" if filename.lower().endswith(".png") else "image/jpeg"
+    lowered = filename.lower()
+    if lowered.endswith(".png"):
+        return "image/png"
+    if lowered.endswith(".webp"):
+        return "image/webp"
+    return "image/jpeg"
 
 
 @dataclass(frozen=True)
