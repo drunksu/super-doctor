@@ -1,26 +1,15 @@
 "use client";
 
-import {
-  Brain,
-  Check,
-  Cpu,
-  Database,
-  LogIn,
-  LogOut,
-  Save,
-  ShieldCheck,
-  Trash2,
-  UserRound,
-} from "lucide-react";
+import { Check, LogIn, LogOut, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAppMode } from "@/components/app-mode-provider";
-import { Badge } from "@/components/ui/badge";
+import { EditorialHero, Masthead, SectionNo } from "@/components/editorial";
+import { PageFooter } from "@/components/page-footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  API_BASE,
   ApiError,
   clearSession,
   deleteMemory,
@@ -28,7 +17,6 @@ import {
   storeUser,
   updateProfile,
 } from "@/lib/api";
-import { DEMO_DISCLAIMER, DEMO_META } from "@/lib/demo-fixtures";
 import {
   deleteDemoMemory,
   loadDemoMemories,
@@ -72,7 +60,7 @@ function splitList(value: string): string[] {
     .slice(0, 12);
 }
 
-const labelClass = "mb-1.5 block text-[13px] font-medium text-muted";
+const labelClass = "mb-1.5 block font-ui text-[12.5px] text-muted";
 const selectClass =
   "control h-10 w-full px-3 text-[12.5px] text-ink focus:border-brand/40 focus:outline-none";
 
@@ -107,7 +95,7 @@ export default function SettingsPage() {
       .catch(() => {
         if (!cancelled) {
           setMemories([]);
-          setMemoryError("无法加载长期记忆，请稍后重试");
+          setMemoryError("无法加载长期记忆");
         }
       });
     return () => {
@@ -127,7 +115,10 @@ export default function SettingsPage() {
     const height = form.height ? Number(form.height) : null;
     const weight = form.weight ? Number(form.weight) : null;
 
-    if (birthYear != null && (!Number.isFinite(birthYear) || birthYear < 1900 || birthYear > new Date().getFullYear())) {
+    if (
+      birthYear != null &&
+      (!Number.isFinite(birthYear) || birthYear < 1900 || birthYear > new Date().getFullYear())
+    ) {
       setError("请填写有效的出生年份");
       return;
     }
@@ -162,14 +153,10 @@ export default function SettingsPage() {
     setSaving(true);
     try {
       const updated = await updateProfile(payload);
-      if (user) {
-        storeUser({ ...user, profile: updated });
-      }
+      if (user) storeUser({ ...user, profile: updated });
       setSaved(true);
     } catch (saveError) {
-      setError(
-        saveError instanceof ApiError ? saveError.message : "保存失败，请稍后重试",
-      );
+      setError(saveError instanceof ApiError ? saveError.message : "保存失败，请稍后重试");
     } finally {
       setSaving(false);
     }
@@ -182,11 +169,8 @@ export default function SettingsPage() {
     const previous = memories ?? [];
     setMemories(previous.filter((item) => item.id !== memory.id));
     try {
-      if (isLive) {
-        await deleteMemory(memory.id);
-      } else {
-        deleteDemoMemory(memory.id);
-      }
+      if (isLive) await deleteMemory(memory.id);
+      else deleteDemoMemory(memory.id);
     } catch {
       setMemories(previous);
       setMemoryError("删除失败，请稍后重试");
@@ -200,112 +184,104 @@ export default function SettingsPage() {
     router.push("/login");
   };
 
+  const pagePadding = "px-4 sm:px-10 xl:px-16";
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1080px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 xl:px-8">
-        <header className="flex flex-wrap items-end justify-between gap-3">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
+      <div className={`min-h-0 flex-1 overflow-y-auto ${pagePadding}`}>
+        <Masthead
+          label="Super-Doctor · 设置"
+          tip="档案只用于问诊上下文与风险提示，不会用于诊断。"
+        />
+        <EditorialHero title={<>你的档案，<em>你说了算</em>。</>} />
+
+        <div className="grid grid-cols-1 gap-x-14 lg:grid-cols-[1.35fr_1fr]">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-ink sm:text-[24px]">
-              设置
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => void save()}
-              loading={saving}
-              className="h-9"
-            >
-              <Save className="size-3.5" aria-hidden />
-              保存修改
-            </Button>
-          </div>
-        </header>
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>01</SectionNo>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-serif text-[18px] font-bold text-ink">患者档案</h2>
+                  <div className="flex items-center gap-3">
+                    {saved ? (
+                      <span className="inline-flex items-center gap-1 text-[12.5px] text-muted">
+                        <Check className="size-3 text-brand" aria-hidden />
+                        已保存
+                      </span>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void save()}
+                      loading={saving}
+                      className="h-8"
+                    >
+                      <Save className="size-3" aria-hidden />
+                      保存档案
+                    </Button>
+                  </div>
+                </div>
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-[1.55fr_1fr]">
-          <div className="space-y-4">
-            <section className="card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                    <UserRound className="size-4 text-brand" aria-hidden />
-                    患者档案
-                  </h2>
-                  <p className="mt-0.5 text-[13px] text-muted">
-                    用于问诊上下文与风险提示，不会用于诊断。
-                  </p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="birthYear" className={labelClass}>
+                      出生年份
+                    </label>
+                    <Input
+                      id="birthYear"
+                      inputMode="numeric"
+                      value={form.birthYear}
+                      onChange={(event) => update("birthYear", event.target.value)}
+                      placeholder="例如 1992"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sex" className={labelClass}>
+                      生理性别
+                    </label>
+                    <select
+                      id="sex"
+                      className={selectClass}
+                      value={form.sex}
+                      onChange={(event) => update("sex", event.target.value)}
+                    >
+                      <option value="">未填写</option>
+                      <option value="female">女</option>
+                      <option value="male">男</option>
+                      <option value="other">其他</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="height" className={labelClass}>
+                      身高（cm）
+                    </label>
+                    <Input
+                      id="height"
+                      inputMode="decimal"
+                      value={form.height}
+                      onChange={(event) => update("height", event.target.value)}
+                      placeholder="例如 165"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="weight" className={labelClass}>
+                      体重（kg）
+                    </label>
+                    <Input
+                      id="weight"
+                      inputMode="decimal"
+                      value={form.weight}
+                      onChange={(event) => update("weight", event.target.value)}
+                      placeholder="例如 58.4"
+                    />
+                  </div>
                 </div>
-                {saved ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12.5px] font-medium text-emerald-700">
-                    <Check className="size-2.5" aria-hidden />
-                    已保存
-                  </span>
-                ) : null}
-              </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="birthYear" className={labelClass}>
-                    出生年份
-                  </label>
-                  <Input
-                    id="birthYear"
-                    inputMode="numeric"
-                    value={form.birthYear}
-                    onChange={(event) => update("birthYear", event.target.value)}
-                    placeholder="例如 1992"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="sex" className={labelClass}>
-                    生理性别
-                  </label>
-                  <select
-                    id="sex"
-                    className={selectClass}
-                    value={form.sex}
-                    onChange={(event) => update("sex", event.target.value)}
-                  >
-                    <option value="">未填写</option>
-                    <option value="female">女</option>
-                    <option value="male">男</option>
-                    <option value="other">其他</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="height" className={labelClass}>
-                    身高（cm）
-                  </label>
-                  <Input
-                    id="height"
-                    inputMode="decimal"
-                    value={form.height}
-                    onChange={(event) => update("height", event.target.value)}
-                    placeholder="例如 165"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="weight" className={labelClass}>
-                    体重（kg）
-                  </label>
-                  <Input
-                    id="weight"
-                    inputMode="decimal"
-                    value={form.weight}
-                    onChange={(event) => update("weight", event.target.value)}
-                    placeholder="例如 58.4"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4 border-t border-line/70 pt-4">
-                <div className="grid gap-3">
+                <div className="mt-3 grid gap-3">
                   <div>
                     <label htmlFor="allergies" className={labelClass}>
                       过敏史
-                      <span className="ml-1 font-normal text-faint">用顿号或逗号分隔</span>
                     </label>
                     <Input
                       id="allergies"
@@ -337,231 +313,182 @@ export default function SettingsPage() {
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="smoker" className={labelClass}>
-                    吸烟情况
-                  </label>
-                  <select
-                    id="smoker"
-                    className={selectClass}
-                    value={form.smoker}
-                    onChange={(event) => update("smoker", event.target.value)}
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="smoker" className={labelClass}>
+                      吸烟情况
+                    </label>
+                    <select
+                      id="smoker"
+                      className={selectClass}
+                      value={form.smoker}
+                      onChange={(event) => update("smoker", event.target.value)}
+                    >
+                      <option value="">未填写</option>
+                      <option value="never">从不吸烟</option>
+                      <option value="former">已戒烟</option>
+                      <option value="current">目前吸烟</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="summary" className={labelClass}>
+                      补充说明
+                    </label>
+                    <Input
+                      id="summary"
+                      value={form.summary}
+                      onChange={(event) => update("summary", event.target.value)}
+                      placeholder="例如 家庭血压多在 128/82 mmHg"
+                    />
+                  </div>
+                </div>
+
+                {error ? (
+                  <p
+                    role="alert"
+                    className="mt-3 border-l-2 border-line-strong pl-3 text-[12.5px] leading-[1.7] text-ink"
                   >
-                    <option value="">未填写</option>
-                    <option value="never">从不吸烟</option>
-                    <option value="former">已戒烟</option>
-                    <option value="current">目前吸烟</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-1">
-                  <label htmlFor="summary" className={labelClass}>
-                    补充说明
-                  </label>
-                  <Input
-                    id="summary"
-                    value={form.summary}
-                    onChange={(event) => update("summary", event.target.value)}
-                    placeholder="例如 家庭血压多在 128/82 mmHg"
-                  />
-                </div>
-              </div>
-
-              {error ? (
-                <p
-                  role="alert"
-                  className="mt-3 rounded-[9px] border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700"
-                >
-                  {error}
-                </p>
-              ) : null}
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-3">
-                <p className="text-[12.5px] text-faint">
-                  {isLive
-                    ? "保存后会同步到当前账户。"
-                    : "未登录时，修改仅保留在当前浏览器会话。"}
-                </p>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void save()}
-                  loading={saving}
-                  className="h-8"
-                >
-                  <Save className="size-3" aria-hidden />
-                  保存
-                </Button>
-              </div>
-            </section>
-
-            <section className="card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                  <Brain className="size-4 text-brand" aria-hidden />
-                  长期记忆
-                </h2>
-                {memories && memories.length > 0 ? (
-                  <span className="text-[12.5px] text-faint">{memories.length} 条</span>
+                    {error}
+                  </p>
                 ) : null}
               </div>
-
-              {memories === null ? null : memories.length === 0 ? (
-                <p className="mt-2 text-[13px] text-muted">还没有记住任何事</p>
-              ) : (
-                <ul className="mt-3 divide-y divide-line/70 border-t border-line/70">
-                  {memories.map((memory) => (
-                    <li key={memory.id} className="flex items-start gap-3 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] leading-[1.7] text-ink">
-                          {memory.content}
-                        </p>
-                        <p className="mt-0.5 text-[12.5px] text-faint">
-                          记录于 {formatRelativeTime(memory.created_at)}
-                          {memory.last_used_at
-                            ? ` · 最近使用 ${formatRelativeTime(memory.last_used_at)}`
-                            : " · 尚未使用"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void removeMemory(memory)}
-                        disabled={removingId === memory.id}
-                        aria-label={`删除记忆：${memory.content}`}
-                        className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {memoryError ? (
-                <p role="status" className="mt-2 text-[12.5px] text-muted">
-                  {memoryError}
-                </p>
-              ) : null}
             </section>
 
-            <section className="card p-5">
-              <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                <ShieldCheck className="size-4 text-brand" aria-hidden />
-                免责声明
-              </h2>
-              <p className="mt-2 text-[13px] leading-[1.9] text-muted">{DEMO_DISCLAIMER}</p>
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>02</SectionNo>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-serif text-[18px] font-bold text-ink">长期记忆</h2>
+
+                {memories === null ? (
+                  <div className="mt-4 space-y-2" aria-label="正在加载长期记忆">
+                    <div className="skeleton h-3 w-2/3" />
+                    <div className="skeleton h-3 w-1/2" />
+                  </div>
+                ) : memories.length === 0 ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <p className="text-[13px] text-muted">还没有记住任何事</p>
+                    <Link
+                      href="/consult"
+                      className="rounded-[8px] border border-line px-3 py-1.5 text-[12.5px] text-ink transition-colors hover:border-line-strong"
+                    >
+                      开始问诊
+                    </Link>
+                  </div>
+                ) : (
+                  <ul className="mt-2">
+                    {memories.map((memory) => (
+                      <li
+                        key={memory.id}
+                        className="flex items-start gap-3 border-b border-dashed border-line py-3 last:border-b-0"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] leading-[1.7] text-ink">
+                            {memory.content}
+                          </p>
+                          <p className="mt-0.5 text-[12.5px] text-faint">
+                            记录于 {formatRelativeTime(memory.created_at)}
+                            {memory.last_used_at
+                              ? ` · 最近使用 ${formatRelativeTime(memory.last_used_at)}`
+                              : " · 尚未使用"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void removeMemory(memory)}
+                          disabled={removingId === memory.id}
+                          aria-label={`删除记忆：${memory.content}`}
+                          className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {memoryError ? (
+                  <p role="status" className="mt-2 text-[12.5px] text-muted">
+                    {memoryError}
+                  </p>
+                ) : null}
+              </div>
             </section>
           </div>
 
-          <div className="space-y-4">
-            <section className="card p-5">
-              <h2 className="text-[13.5px] font-semibold text-ink">账户</h2>
-              {user ? (
-                <div className="mt-3 flex items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-[13px] font-semibold text-canvas">
-                    {user.display_name?.slice(0, 1) || "访"}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-medium text-ink">
-                      {user.display_name}
-                    </p>
-                    <p className="truncate text-[12.5px] text-muted">{user.email}</p>
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-3 text-[12.5px] leading-[1.6] text-muted">
-                  未登录：登录后可同步问诊记录与档案。
-                </p>
-              )}
-
-              <div className="mt-3 flex flex-wrap gap-2">
+          <div>
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>03</SectionNo>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-serif text-[18px] font-bold text-ink">账号</h2>
                 {user ? (
-                  <Button type="button" variant="secondary" size="sm" onClick={logout} className="h-8">
-                    <LogOut className="size-3.5" aria-hidden />
-                    退出登录
-                  </Button>
+                  <>
+                    <div className="mt-3 flex items-center gap-3">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-ink font-ui text-[12.5px] font-semibold text-canvas">
+                        {user.display_name?.slice(0, 1) || "访"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-ink">
+                          {user.display_name}
+                        </p>
+                        <p className="truncate text-[12.5px] text-muted">{user.email}</p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={logout}
+                      className="mt-3 h-8"
+                    >
+                      <LogOut className="size-3" aria-hidden />
+                      退出登录
+                    </Button>
+                  </>
                 ) : (
-                  <Link
-                    href="/login"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-line bg-surface px-3 text-[12.5px] font-medium text-ink transition-colors hover:border-brand/25 hover:text-brand"
-                  >
-                    <LogIn className="size-3.5" aria-hidden />
-                    登录账户
-                  </Link>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <p className="text-[13px] text-muted">未登录</p>
+                    <Link
+                      href="/login"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line px-3 text-[12.5px] text-ink transition-colors hover:border-line-strong"
+                    >
+                      <LogIn className="size-3" aria-hidden />
+                      登录账户
+                    </Link>
+                  </div>
                 )}
-                {user ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12.5px] text-emerald-700">
-                    <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
-                    JWT 已保存
-                  </span>
-                ) : null}
               </div>
             </section>
 
-            <section className="card p-5">
-              <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                <Cpu className="size-4 text-brand" aria-hidden />
-                运行环境
-              </h2>
-              <dl className="mt-3 space-y-2.5 text-[13px]">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-faint">调度模型</dt>
-                  <dd className="font-mono text-[12.5px] font-semibold text-ink">
-                    {DEMO_META.models.supervisor}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-faint">执行模型</dt>
-                  <dd className="font-mono text-[12.5px] font-semibold text-ink">
-                    {DEMO_META.models.worker}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="flex items-center gap-1 text-faint">
-                    <Database className="size-3" aria-hidden />
-                    指南语料
-                  </dt>
-                  <dd className="text-muted">中文临床指南</dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-faint">运行模式</dt>
-                  <dd>
-                    <Badge variant={isLive ? "ok" : "warn"} dot>
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>04</SectionNo>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-serif text-[18px] font-bold text-ink">关于</h2>
+                <dl className="mt-2">
+                  <div className="flex items-center justify-between gap-3 border-b border-dashed border-line py-2 text-[13px]">
+                    <dt className="text-muted">版本</dt>
+                    <dd className="font-mono text-[12.5px] text-ink">
+                      {health?.version ?? "demo"}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2 text-[13px]">
+                    <dt className="text-muted">运行模式</dt>
+                    <dd className="text-ink">
                       {isLive
                         ? health?.model_mode === "mock"
-                          ? "Mock 后端"
+                          ? "离线演示"
                           : "实时"
-                        : "演示"}
-                    </Badge>
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-faint">API</dt>
-                  <dd className="max-w-[190px] truncate font-mono text-[12.5px] text-muted" title={API_BASE}>
-                    {API_BASE}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-faint">版本</dt>
-                  <dd className="font-mono text-[12.5px] text-muted">
-                    {health?.version ?? "demo-script"}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="rounded-[12px] border border-line bg-surface-2/70 p-4">
-              <p className="text-[12.5px] leading-relaxed text-faint">
-                Super-Doctor 不会存储你的真实病历。演示环境中的档案与对话均为本地示例数据，
-                刷新页面后可重新体验。
-              </p>
+                        : "本地演示"}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
             </section>
           </div>
         </div>
       </div>
+
+      <PageFooter className={pagePadding} right="Super-Doctor" />
     </div>
   );
 }

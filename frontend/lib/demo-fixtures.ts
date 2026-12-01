@@ -564,6 +564,27 @@ export const DEMO_MEMORIES: Memory[] = [
 ];
 
 /* ------------------------------------------------------------------ */
+/* Vitals (the insights page reads these locally; the API has no vitals) */
+/* ------------------------------------------------------------------ */
+
+export const DEMO_VITALS = [
+  { date: "11-18", systolic: 142, diastolic: 88, heartRate: 76 },
+  { date: "11-19", systolic: 138, diastolic: 86, heartRate: 74 },
+  { date: "11-20", systolic: 145, diastolic: 90, heartRate: 77 },
+  { date: "11-21", systolic: 140, diastolic: 87, heartRate: 75 },
+  { date: "11-22", systolic: 149, diastolic: 92, heartRate: 79 },
+  { date: "11-23", systolic: 144, diastolic: 88, heartRate: 76 },
+  { date: "11-24", systolic: 146, diastolic: 90, heartRate: 78 },
+  { date: "11-25", systolic: 143, diastolic: 89, heartRate: 75 },
+  { date: "11-26", systolic: 148, diastolic: 92, heartRate: 77 },
+  { date: "11-27", systolic: 151, diastolic: 94, heartRate: 80 },
+  { date: "11-28", systolic: 147, diastolic: 90, heartRate: 78 },
+  { date: "11-29", systolic: 145, diastolic: 88, heartRate: 76 },
+  { date: "11-30", systolic: 150, diastolic: 93, heartRate: 79 },
+  { date: "12-01", systolic: 148, diastolic: 91, heartRate: 77 },
+];
+
+/* ------------------------------------------------------------------ */
 /* Reports                                                              */
 /* ------------------------------------------------------------------ */
 

@@ -1,115 +1,78 @@
 "use client";
 
-import { ChevronDown, CircleCheck } from "lucide-react";
 import { useState } from "react";
-import { Spinner } from "@/components/ui/skeleton";
-import { AGENT_META, formatLatency } from "@/lib/format";
+import { ChevronDown } from "lucide-react";
+import { InfoTip } from "@/components/info-tip";
 import { cn } from "@/lib/cn";
 import type { TimelineChip } from "@/lib/types";
 
 /**
- * A quiet run band: one line of agent names with a hairline between them,
- * instead of five coloured pills competing with the answer.
+ * A quiet run line, not a dashboard: four small dots and labels above the answer.
+ * The explanation lives in the circled i, hidden until asked for.
  */
 export function AgentTimeline({
   chips,
   running,
-  latencyMs,
   memories,
   className,
 }: {
   chips: TimelineChip[];
   running: boolean;
-  latencyMs?: number | null;
   memories?: string[] | null;
   className?: string;
 }) {
   const [memoryOpen, setMemoryOpen] = useState(false);
-  const doneCount = chips.filter((chip) => chip.status === "done").length;
+  const steps = chips.filter((chip) => chip.agent !== "report");
+
+  if (steps.length === 0) return null;
 
   return (
-    <div
-      data-testid="agent-timeline"
-      className={cn("shrink-0 border-b border-line", className)}
-      aria-label="智能体运行时间线"
-    >
-      <div className="flex items-center gap-3 px-4 py-2">
-        <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
-              running ? "animate-pulse bg-brand" : "bg-line-strong",
-            )}
-            aria-hidden
-          />
-          <span className="text-[13px] text-muted">
-            {running ? "运行中" : "本次运行"}
+    <div className={cn("mb-4", className)}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
+        {steps.map((chip, index) => (
+          <span key={chip.agent} className="inline-flex items-center gap-2">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5",
+                chip.status === "running"
+                  ? "text-brand"
+                  : chip.status === "done"
+                    ? "text-muted"
+                    : "text-faint",
+              )}
+            >
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  chip.status === "running"
+                    ? "animate-pulse bg-brand"
+                    : chip.status === "done"
+                      ? "bg-brand/55"
+                      : "bg-line-strong",
+                )}
+                aria-hidden
+              />
+              {chip.label ?? "处理中"}
+            </span>
+            {index < steps.length - 1 ? (
+              <span className="text-line-strong" aria-hidden>
+                →
+              </span>
+            ) : null}
           </span>
-        </span>
-
-        <div className="scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-          {chips.map((chip, index) => {
-            const meta = AGENT_META[chip.agent];
-            const label = chip.label ?? meta.label;
-            return (
-              <div key={chip.agent} className="flex shrink-0 items-center gap-2">
-                <span
-                  className={cn(
-                    "flex items-center gap-1 text-[13px]",
-                    chip.status === "running" && "text-brand",
-                    chip.status === "done" && "text-muted",
-                    chip.status === "pending" && "text-faint",
-                  )}
-                  aria-label={`${label}：${
-                    chip.status === "running"
-                      ? "运行中"
-                      : chip.status === "done"
-                        ? "已完成"
-                        : "未启动"
-                  }${chip.elapsedMs ? `，${formatLatency(chip.elapsedMs)}` : ""}`}
-                >
-                  {chip.status === "running" ? (
-                    <Spinner className="size-3 text-brand" />
-                  ) : chip.status === "done" ? (
-                    <CircleCheck className="size-3.5 text-brand" aria-hidden />
-                  ) : null}
-                  {label}
-                  {chip.status === "done" && chip.elapsedMs ? (
-                    <span className="tabular-nums text-[12.5px] text-faint">
-                      {formatLatency(chip.elapsedMs)}
-                    </span>
-                  ) : null}
-                </span>
-                {index < chips.length - 1 ? (
-                  <span className="h-px w-3 shrink-0 bg-line-strong" aria-hidden />
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-
-        <span className="hidden shrink-0 text-[12.5px] tabular-nums text-faint sm:block">
-          {running ? (
-            <span>
-              {doneCount}/{chips.length}
-            </span>
-          ) : latencyMs ? (
-            <span>总耗时 {formatLatency(latencyMs)}</span>
-          ) : (
-            <span>
-              {doneCount}/{chips.length}
-            </span>
-          )}
-        </span>
+        ))}
+        <InfoTip
+          text="四个智能体依次处理：分诊判断紧急度，问诊补齐信息，全科给出建议，安全审查复核风险。"
+        />
       </div>
 
       {memories && memories.length > 0 ? (
-        <div className="border-t border-line/60 px-4 pb-1.5 pt-1">
+        <div className="mt-1.5">
           <button
             type="button"
             onClick={() => setMemoryOpen((open) => !open)}
             aria-expanded={memoryOpen}
-            className="flex items-center gap-1 text-[13px] text-muted transition-colors hover:text-ink"
+            className="inline-flex items-center gap-1 text-[12.5px] text-faint transition-colors hover:text-ink"
           >
             长期记忆 ×{memories.length}
             <ChevronDown
@@ -131,6 +94,7 @@ export function AgentTimeline({
           ) : null}
         </div>
       ) : null}
+      {running ? <span className="sr-only">正在生成回答</span> : null}
     </div>
   );
 }

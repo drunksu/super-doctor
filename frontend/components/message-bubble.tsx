@@ -1,28 +1,14 @@
 "use client";
 
-import { ArrowUpRight, CircleCheck, Clock, Quote, Timer } from "lucide-react";
-import { AGENT_META, formatClock, formatLatency, formatNumber, toolDetail, toolLabel } from "@/lib/format";
-import { cn } from "@/lib/cn";
-import { AgentAvatar } from "@/components/agent-avatar";
+import { ArrowUpRight, Quote } from "lucide-react";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Spinner } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
+import { toolLabel } from "@/lib/format";
 import type { Citation, ToolChip, UiMessage } from "@/lib/types";
 
 type CitationHandler = (citation: Citation, index: number, messageId: string) => void;
-
-/**
- * The stream emits a `started` and a `finished` tool event per retrieval. Showing both
- * produced two identical chips; keep one, upgraded to its finished state.
- */
-function dedupeTools(tools: ToolChip[]): ToolChip[] {
-  const byName = new Map<string, ToolChip>();
-  for (const tool of tools) {
-    const current = byName.get(tool.name);
-    if (!current || tool.status === "finished") byName.set(tool.name, tool);
-  }
-  return [...byName.values()];
-}
 
 function CitationChip({
   index,
@@ -52,9 +38,6 @@ function CitationChip({
       </span>
       <span className="mt-1.5 block border-t border-line pt-1.5 text-[13px] leading-[1.65] text-ink">
         {citation.snippet}
-      </span>
-      <span className="mt-1 block text-[12.5px] text-faint">
-        相关度 {Math.round(citation.score * 100)}%
       </span>
     </span>
   ) : (
@@ -160,7 +143,7 @@ function RichContent({
   const streaming = Boolean(message.streaming);
 
   return (
-    <div className="t-body break-words [overflow-wrap:anywhere]">
+    <div className="break-words font-serif text-[15px] leading-[1.85] text-ink [overflow-wrap:anywhere]">
       {lines.map((line, index) => {
         const isLast = index === lines.length - 1;
         const caret = isLast && streaming ? <span className="caret" aria-hidden /> : null;
@@ -173,7 +156,7 @@ function RichContent({
               </p>
             );
           }
-          return <div key={index} className="h-3" aria-hidden />;
+          return <div key={index} className="h-2.5" aria-hidden />;
         }
 
         const bullet = /^[·•]\s+(.*)$/.exec(line);
@@ -199,7 +182,7 @@ function RichContent({
         if (numbered) {
           return (
             <div key={index} className="mt-1 flex gap-2">
-              <span className="mt-[3px] w-5 shrink-0 text-[14px] leading-[1.6] tabular-nums text-muted">
+              <span className="mt-[3px] w-5 shrink-0 text-[14px] leading-[1.7] tabular-nums text-muted">
                 {numbered[1]}.
               </span>
               <p className="min-w-0 flex-1">
@@ -231,7 +214,7 @@ function RichContent({
       })}
 
       {!hasMarkers && citations.length > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
           <Quote className="size-3.5" aria-hidden />
           <span>引用</span>
           {citations.map((citation, index) => (
@@ -250,6 +233,31 @@ function RichContent({
   );
 }
 
+function ToolChips({ tools }: { tools: ToolChip[] }) {
+  const seen = new Map<string, ToolChip>();
+  for (const tool of tools) {
+    const current = seen.get(tool.name);
+    if (!current || tool.status === "finished") seen.set(tool.name, tool);
+  }
+  const rows = [...seen.values()];
+  if (rows.length === 0) return null;
+
+  return (
+    <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-faint">
+      {rows.map((tool) => (
+        <span key={tool.key} className="inline-flex items-center gap-1">
+          {tool.status === "started" ? (
+            <Spinner className="size-2.5 text-brand" />
+          ) : (
+            <span className="size-1.5 rounded-full bg-brand/55" aria-hidden />
+          )}
+          {toolLabel(tool.name)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function MessageBubble({
   message,
   onCitationClick,
@@ -264,140 +272,74 @@ export function MessageBubble({
   if (message.role === "user") {
     return (
       <div className="animate-fade-up flex justify-end" data-message-role="user">
-        <div className="max-w-[86%] sm:max-w-[75%]">
-          <div className="rounded-[12px] bg-surface-2 px-4 py-2.5 text-[15.5px] leading-[1.7] text-ink">
-            <p className="whitespace-pre-wrap break-words">{message.content}</p>
-          </div>
-          <div className="mt-1.5 flex items-center justify-end gap-1 text-[12.5px] text-faint">
-            <Clock className="size-3" aria-hidden />
-            <span suppressHydrationWarning>{formatClock(message.created_at)}</span>
-          </div>
+        <div className="max-w-[86%] rounded-[14px_14px_4px_14px] border border-brand/15 bg-brand-soft px-4 py-2.5 sm:max-w-[72%]">
+          <p className="whitespace-pre-wrap break-words font-serif text-[15px] leading-[1.75] text-ink">
+            {message.content}
+          </p>
         </div>
       </div>
     );
   }
 
-  const meta = message.agent ? AGENT_META[message.agent] : AGENT_META.clinician;
   const showSafety = message.safety && message.safety.level !== "routine";
-  const citations = message.citations;
-  const hasMeta = Boolean(message.latency_ms != null || message.usage || citations.length > 0);
 
   return (
     <div className="animate-fade-up" data-message-role="assistant">
-      <div className="flex gap-3">
-        <AgentAvatar agent={message.agent ?? "clinician"} size="md" className="mt-1" />
-        <div className="min-w-0 flex-1">
-          <div className="mb-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span className="t-title">{meta.label}</span>
-            <span className="text-[12.5px] tabular-nums text-faint" suppressHydrationWarning>
-              {formatClock(message.created_at)}
-            </span>
-            {message.streaming ? (
-              <span className="inline-flex items-center gap-1.5 text-[12.5px] text-brand">
-                <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
-                生成中
-              </span>
-            ) : null}
-          </div>
+      <div className="max-w-[92%]">
+        {showSafety && message.safety ? (
+          <SafetyBanner safety={message.safety} className="mb-2.5" />
+        ) : null}
+        <div
+          className="rounded-[14px_14px_14px_4px] border border-line bg-surface px-5 py-4"
+          aria-busy={message.streaming || undefined}
+        >
+          {message.tools && message.tools.length > 0 ? (
+            <ToolChips tools={message.tools} />
+          ) : null}
+          <RichContent
+            message={message}
+            onCitationClick={onCitationClick}
+            highlightIndex={highlightIndex}
+          />
 
-          {showSafety && message.safety ? (
-            <SafetyBanner
-              safety={message.safety}
-              className="sticky top-0 z-20 mb-3"
-            />
+          {message.stopped ? (
+            <p className="mt-3 border-t border-line pt-2.5 text-[12.5px] text-muted">
+              已停止生成
+            </p>
           ) : null}
 
-          <div aria-busy={message.streaming || undefined}>
-            {message.tools && message.tools.length > 0 ? (
-              <div className="mb-3 flex flex-wrap gap-1.5">
-                {dedupeTools(message.tools).map((tool) => {
-                  const detail = toolDetail(tool.args);
-                  return (
-                    <span
-                      key={tool.key}
-                      title={tool.preview ?? undefined}
-                      className="inline-flex items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2 py-1 text-[13px] text-muted"
-                    >
-                      {tool.status === "started" ? (
-                        <Spinner className="size-3 text-brand" />
-                      ) : (
-                        <CircleCheck className="size-3.5 text-brand" aria-hidden />
-                      )}
-                      <span className="font-medium text-ink">{toolLabel(tool.name)}</span>
-                      {detail ? <span className="text-faint">· {detail}</span> : null}
-                    </span>
-                  );
-                })}
-              </div>
-            ) : null}
+          {message.error ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-[8px] border border-line-strong bg-surface-2 px-3 py-2 text-[13px] leading-[1.6] text-ink"
+            >
+              {message.error}
+            </p>
+          ) : null}
 
-            <RichContent
-              message={message}
-              onCitationClick={onCitationClick}
-              highlightIndex={highlightIndex}
-            />
-
-            {message.stopped ? (
-              <p className="mt-3 border-t border-line pt-2.5 text-[13px] text-muted">
-                已停止生成 · 可以继续追问，或重新发送
+          {message.interrupt && !message.streaming ? (
+            <div className="mt-3.5">
+              <p className="font-serif text-[15px] leading-[1.7] text-ink">
+                {message.interrupt.question}
               </p>
-            ) : null}
-
-            {message.error ? (
-              <p
-                role="alert"
-                className="mt-3 rounded-[8px] border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] leading-[1.6] text-danger"
-              >
-                {message.error}
-              </p>
-            ) : null}
-
-            {message.interrupt && !message.streaming ? (
-              <div className="mt-3.5">
-                <p className="text-[15px] leading-[1.7] text-ink">
-                  {message.interrupt.question}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {message.interrupt.options.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => onQuickReply?.(option)}
-                      className="group inline-flex items-center gap-1 rounded-[8px] border border-line-control bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-brand hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
-                    >
-                      {option}
-                      <ArrowUpRight
-                        className="size-3.5 text-faint transition-colors group-hover:text-brand"
-                        aria-hidden
-                      />
-                    </button>
-                  ))}
-                </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {message.interrupt.options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => onQuickReply?.(option)}
+                    className="group inline-flex items-center gap-1 rounded-[8px] border border-line-control bg-surface px-3 py-1.5 text-[12.5px] text-ink transition-colors hover:border-brand hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  >
+                    {option}
+                    <ArrowUpRight
+                      className="size-3 text-faint transition-colors group-hover:text-brand"
+                      aria-hidden
+                    />
+                  </button>
+                ))}
               </div>
-            ) : null}
-
-            {hasMeta && !message.streaming ? (
-              <div className="mt-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-line pt-2.5 text-[13px] text-faint">
-                {message.latency_ms != null ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Timer className="size-3.5" aria-hidden />
-                    用时{" "}
-                    <span className="tabular-nums text-muted">
-                      {formatLatency(message.latency_ms)}
-                    </span>
-                  </span>
-                ) : null}
-                {message.usage ? (
-                  <span className="tabular-nums">
-                    共 {formatNumber(message.usage.input_tokens + message.usage.output_tokens)} tokens
-                  </span>
-                ) : null}
-                {citations.length > 0 ? (
-                  <span className="tabular-nums">{citations.length} 条引用</span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

@@ -7,9 +7,9 @@ import { IconRail } from "@/components/icon-rail";
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   return (
     <AppModeProvider>
-      <div className="flex h-dvh w-full overflow-hidden">
+      <div className="flex h-dvh w-full overflow-hidden bg-canvas">
         <IconRail />
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-[58px] lg:pb-0">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-14 lg:pb-0">
           {children}
         </main>
       </div>

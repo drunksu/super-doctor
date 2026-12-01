@@ -14,7 +14,6 @@ import {
   isAbortError,
   listSessions,
 } from "@/lib/api";
-import { DEMO_DISCLAIMER } from "@/lib/demo-fixtures";
 import { buildDemoStream, replayDemoStream } from "@/lib/demo-script";
 import {
   createDemoSession,
@@ -26,7 +25,6 @@ import {
 } from "@/lib/demo-store";
 import { AGENT_ORDER } from "@/lib/format";
 import { streamChat } from "@/lib/sse";
-import { cn } from "@/lib/cn";
 import type {
   AgentId,
   Citation,
@@ -58,10 +56,7 @@ export default function ConsultPage() {
   const [streaming, setStreaming] = useState(false);
   const [timeline, setTimeline] = useState<TimelineChip[] | null>(null);
   const [runMemories, setRunMemories] = useState<string[] | null>(null);
-  const [runLatency, setRunLatency] = useState<number | null>(null);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
-  const [listOpen, setListOpen] = useState(true);
-  const [contextOpen, setContextOpen] = useState(true);
   const [highlight, setHighlight] = useState<{ messageId: string; index: number } | null>(
     null,
   );
@@ -97,7 +92,6 @@ export default function ConsultPage() {
     setMessages([]);
     setTimeline(null);
     setRunMemories(null);
-    setRunLatency(null);
     setActiveCitationId(null);
     setHighlight(null);
     setMobilePanel(null);
@@ -195,7 +189,6 @@ export default function ConsultPage() {
   }, [messages]);
 
   const profile = isLive ? (user?.profile ?? null) : loadDemoProfile();
-  const patientName = user?.display_name ?? (isLive ? "访客" : "体验用户");
 
   const title = activeSession?.title ?? "新问诊";
 
@@ -211,7 +204,6 @@ export default function ConsultPage() {
       setMessagesLoading(true);
       setTimeline(null);
       setRunMemories(null);
-      setRunLatency(null);
 
       try {
         if (isLive) {
@@ -244,7 +236,6 @@ export default function ConsultPage() {
     setMessagesLoading(false);
     setTimeline(null);
     setRunMemories(null);
-    setRunLatency(null);
     setHighlight(null);
     setActiveCitationId(null);
     setMobilePanel(null);
@@ -336,7 +327,6 @@ export default function ConsultPage() {
       setStreaming(true);
       setTimeline(initialTimeline());
       setRunMemories(null);
-      setRunLatency(null);
       startedAtRef.current = {};
       persistRef.current = !isLive;
 
@@ -429,7 +419,6 @@ export default function ConsultPage() {
             updateAssistant((message) => ({ ...message, interrupt: event.data }));
             break;
           case "done": {
-            setRunLatency(event.data.latency_ms);
             updateAssistant((message) => ({
               ...message,
               streaming: false,
@@ -545,21 +534,6 @@ export default function ConsultPage() {
 
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden">
-      <div
-        className={cn(
-          "hidden h-full shrink-0 overflow-hidden lg:block",
-          listOpen ? "w-[272px]" : "w-0",
-        )}
-      >
-        <SessionList
-          sessions={sessions}
-          activeId={activeId}
-          loading={sessionsLoading}
-          onSelect={(id) => void selectSession(id)}
-          onNew={startNewSession}
-        />
-      </div>
-
       <ChatPanel
         sessionKey={activeId ?? "draft"}
         title={title}
@@ -568,29 +542,24 @@ export default function ConsultPage() {
         streaming={streaming}
         timeline={timeline}
         memories={runMemories}
-        runLatencyMs={runLatency}
-        disclaimer={DEMO_DISCLAIMER}
         highlight={highlight}
-        listOpen={listOpen}
-        contextOpen={contextOpen}
-        onToggleList={() => setListOpen((open) => !open)}
-        onToggleContext={() => setContextOpen((open) => !open)}
         onSend={(text) => void handleSend(text)}
         onStop={handleStop}
+        onNew={startNewSession}
         onCitationClick={(citation) => focusCitationCard(citation)}
         onOpenSessions={() => setMobilePanel("sessions")}
         onOpenContext={() => setMobilePanel("context")}
       />
 
       <div
-        className={cn(
-          "hidden h-full shrink-0 overflow-hidden xl:block",
-          contextOpen ? "w-[336px]" : "w-0",
-        )}
+        className={
+          messages.length > 0
+            ? "hidden h-full w-[300px] shrink-0 overflow-hidden xl:block"
+            : "hidden"
+        }
       >
         <ContextPanel
           profile={profile}
-          patientName={patientName}
           intake={intake}
           safety={safety}
           citations={latestCitations.citations}
@@ -607,7 +576,7 @@ export default function ConsultPage() {
             onClick={() => setMobilePanel(null)}
             aria-label="关闭问诊记录"
           />
-          <div className="animate-slide-in-left absolute inset-y-0 left-0 w-[88%] max-w-[330px] overflow-hidden border-r border-line bg-surface-2">
+          <div className="animate-slide-in-left absolute inset-y-0 left-0 w-[88%] max-w-[330px] overflow-hidden border-r border-line bg-canvas">
             <SessionList
               sessions={sessions}
               activeId={activeId}
@@ -621,17 +590,16 @@ export default function ConsultPage() {
       ) : null}
 
       {mobilePanel === "context" ? (
-        <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-modal="true" aria-label="患者上下文">
+        <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-modal="true" aria-label="健康档案">
           <button
             type="button"
             className="absolute inset-0 bg-ink/30"
             onClick={() => setMobilePanel(null)}
-            aria-label="关闭患者上下文"
+            aria-label="关闭健康档案"
           />
-          <div className="animate-slide-in-right absolute inset-y-0 right-0 w-[90%] max-w-[380px] overflow-hidden border-l border-line bg-surface-2">
+          <div className="animate-slide-in-right absolute inset-y-0 right-0 w-[90%] max-w-[360px] overflow-hidden border-l border-line bg-canvas">
             <ContextPanel
               profile={profile}
-              patientName={patientName}
               intake={intake}
               safety={safety}
               citations={latestCitations.citations}
@@ -647,7 +615,7 @@ export default function ConsultPage() {
         <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center px-4">
           <div
             role="status"
-            className="pointer-events-auto flex max-w-[92%] items-center gap-2 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[13px] text-ink shadow-[var(--shadow-pop)]"
+            className="pointer-events-auto flex max-w-[92%] items-center gap-2 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[13px] text-ink"
           >
             <span className="truncate">{notice}</span>
             <button
