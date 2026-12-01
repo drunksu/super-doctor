@@ -13,7 +13,36 @@ The frontend and backend are developed against this document. Any change here is
 ```
 
 Codes: `invalid_credentials`, `email_taken`, `unauthorized`, `not_found`, `rate_limited`,
-`file_too_large`, `unsupported_file`, `bad_request`, `upstream_unavailable`.
+`file_too_large`, `unsupported_file`, `unsupported_image`, `image_unreadable`,
+`model_config_incomplete`, `model_config_invalid`, `bad_request`, `upstream_unavailable`.
+
+## Model access (BYO key)
+
+The browser owns the model key. It stores the configuration in `localStorage` and sends it
+only on the model-dependent calls (`POST /chat/stream`, `POST /reports`,
+`POST /reports/text`, `POST /model/test`):
+
+| header | meaning |
+|---|---|
+| `X-Model-Provider` | preset id, for diagnostics only |
+| `X-Model-Base-URL` | OpenAI-compatible base URL, e.g. `https://api.deepseek.com` |
+| `X-Model-Name` | model id, e.g. `deepseek-v4-pro` |
+| `X-Model-Key` | the user's API key |
+| `X-Model-Vision` | optional `true` / `false`; omitted when unknown |
+
+If `X-Model-Key` is absent, the backend falls back to the deployment's own model key
+(`DEEPSEEK_API_KEY`). The backend never returns, stores or logs the key; it is used in
+process memory for that request (and any background task it starts) only.
+
+### POST /model/test
+Empty body. Uses the same model headers. Makes a text probe and, when the model is not
+marked text-only, a small image probe:
+```json
+{ "ok": true, "vision": true, "latency_ms": 1420, "message": "连接成功，支持图片" }
+```
+`ok=false` means the endpoint/key did not answer; `vision=false` means the text channel works
+but the model did not read the probe image. The settings page uses this to decide whether an
+uploaded image should be sent or rejected with guidance.
 
 ## Auth
 
@@ -121,6 +150,7 @@ type Message = {
 ## Chat (SSE)
 
 ### POST /chat/stream
+Model headers from [Model access](#model-access-byo-key) apply.
 ```json
 { "session_id": "…", "message": "最近总是头晕，早上起来尤其明显" }
 ```
@@ -180,10 +210,14 @@ type SafetyFlag = {
 ## Reports
 
 ### POST /reports
-`multipart/form-data` with `file` (PDF/TXT/CSV, ≤ 10 MB) → `202 { "report_id": "...", "status": "parsing" }`
+`multipart/form-data` with `file` (PDF/TXT/CSV/PNG/JPG, ≤ 10 MB) and the model headers.
+→ `202 { "report_id": "...", "status": "parsing" }`
 
-Images are accepted by the UI but rejected by the parser with an actionable message: there
-is no OCR pipeline, and the product says so instead of guessing at pixels.
+PDF text is extracted locally, then the narrative is written by the configured model.
+Images are transcribed by a vision-capable user model; when the model is marked text-only
+the route returns `415 unsupported_image`, and when the image cannot be transcribed it
+returns `422 image_unreadable` — in both cases no report row is created. The deterministic
+`extract_text` helper still returns the same guidance for images when called directly.
 
 ### POST /reports/text
 Paste values instead of uploading a file (the path the UI uses when OCR is unavailable):

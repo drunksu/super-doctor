@@ -13,11 +13,21 @@ import logging
 import re
 from dataclasses import dataclass
 
-from app.agents.prompts import DISCLAIMER
-from app.config import settings
+from app.agents.prompts import DISCLAIMER, REPORT_IMAGE_PROMPT
+from app.model_config import ModelConfig, redact
 from app.rag import citations_from, search
 
 log = logging.getLogger("super-doctor.reports")
+
+IMAGE_GUIDANCE = "图片报告暂不支持自动识别，请上传 PDF，或把关键数值直接粘贴到对话框。"
+
+
+def is_image_filename(filename: str) -> bool:
+    return filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+
+
+def image_media_type(filename: str) -> str:
+    return "image/png" if filename.lower().endswith(".png") else "image/jpeg"
 
 
 @dataclass(frozen=True)
@@ -114,10 +124,52 @@ def extract_text(filename: str, content: bytes) -> tuple[str, str | None]:
             log.warning("pdf parse failed: %s", exc)
             return "", "PDF 解析失败，可以试试直接粘贴报告里的数值。"
     if lowered.endswith((".png", ".jpg", ".jpeg", ".webp")):
-        return "", "图片报告暂不支持自动识别，请上传 PDF，或把关键数值直接粘贴到对话框。"
+        return "", IMAGE_GUIDANCE
     if lowered.endswith((".txt", ".csv")):
         return content.decode("utf-8", errors="ignore"), None
     return "", "暂不支持这种文件格式，请上传 PDF / 图片 / 文本。"
+
+
+async def extract_image_text(
+    filename: str,
+    content: bytes,
+    model_config: ModelConfig | None = None,
+) -> tuple[str, str | None]:
+    """Transcribe a lab-report photo with the user's vision-capable model.
+
+    Returns (text, error). Any failure is reported as guidance, never as an empty report.
+    """
+    config = model_config or ModelConfig()
+    if not config.enabled or config.vision is False:
+        return "", IMAGE_GUIDANCE
+
+    from pydantic_ai import Agent, BinaryImage
+    from pydantic_ai.models import ModelSettings
+
+    from app.agents.models import get_model
+
+    model = get_model("worker", config)
+    if model is None:
+        return "", IMAGE_GUIDANCE
+    try:
+        agent = Agent(
+            model,
+            instructions=REPORT_IMAGE_PROMPT,
+            model_settings=ModelSettings(max_tokens=900, timeout=60),
+        )
+        image = BinaryImage(data=content, media_type=image_media_type(filename))
+        run = await agent.run(["转录这张检验单。", image])
+        text = run.output.strip()
+    except Exception as exc:  # noqa: BLE001 - honest guidance beats a broken report
+        log.warning(
+            "image report transcription failed: %s",
+            redact(str(exc), config.api_key)[:160],
+        )
+        return "", IMAGE_GUIDANCE
+
+    if not text or text.upper().startswith("NONE") or len(text) < 4:
+        return "", IMAGE_GUIDANCE
+    return text, None
 
 
 def parse_markers(text: str) -> list[dict]:
@@ -170,15 +222,20 @@ def citations_for(markers: list[dict], k: int = 3) -> list[dict]:
     return citations_from(hits)
 
 
-async def interpret(filename: str, text: str) -> dict:
+async def interpret(
+    filename: str,
+    text: str,
+    model_config: ModelConfig | None = None,
+) -> dict:
     """Build the ReportInsight payload (see docs/api-contract.md)."""
+    config = model_config or ModelConfig()
     markers = parse_markers(text)
     citations = citations_for(markers)
 
     summary = MOCK_SUMMARY
     questions = list(MOCK_QUESTIONS)
 
-    if settings.live_model_enabled and markers:
+    if config.enabled and markers:
         try:
             from app.agents.agents import report_agent
             from app.agents.schemas import ReportNarrative
@@ -193,7 +250,7 @@ async def interpret(filename: str, text: str) -> dict:
                 + "\n\n【患者情况】未知，按一般成年人处理。"
                 + "\n请给出血清化学报告解读。"
             )
-            run = await report_agent().run(prompt)
+            run = await report_agent(config).run(prompt)
             narrative: ReportNarrative = run.output
             summary = narrative.summary.strip()
             if narrative.questions_for_doctor:
@@ -203,7 +260,10 @@ async def interpret(filename: str, text: str) -> dict:
                     if note:
                         marker["note"] = note
         except Exception as exc:  # noqa: BLE001 - fall back to the deterministic summary
-            log.warning("report narrative failed: %s", exc)
+            log.warning(
+                "report narrative failed: %s",
+                redact(str(exc), config.api_key)[:160],
+            )
 
     if not markers:
         summary = (

@@ -14,6 +14,7 @@ from app.api import (
     routes_chat,
     routes_memory,
     routes_meta,
+    routes_model,
     routes_reports,
     routes_sessions,
 )
@@ -63,7 +64,15 @@ app.add_middleware(
 
 app.add_exception_handler(ApiError, api_error_handler)
 
-for module in (routes_auth, routes_sessions, routes_chat, routes_reports, routes_memory, routes_meta):
+for module in (
+    routes_auth,
+    routes_sessions,
+    routes_chat,
+    routes_reports,
+    routes_memory,
+    routes_model,
+    routes_meta,
+):
     app.include_router(module.router, prefix=settings.api_prefix)
 
 

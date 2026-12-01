@@ -14,6 +14,7 @@ from app.api.errors import ApiError, not_found
 from app.config import settings
 from app.db.models import Report, User
 from app.db.session import SessionFactory, get_db
+from app.model_config import ModelConfig, model_config_dependency, redact
 from app.schemas import ReportInsight, ReportListItem
 from app.services import reports as report_service
 
@@ -37,14 +38,19 @@ def _insight_payload(report: Report) -> ReportInsight:
     )
 
 
-async def _process(report_id: str, filename: str, text: str) -> None:
+async def _process(
+    report_id: str,
+    filename: str,
+    text: str,
+    model_config: ModelConfig,
+) -> None:
     try:
-        insight = await report_service.interpret(filename, text)
+        insight = await report_service.interpret(filename, text, model_config)
     except Exception as exc:  # noqa: BLE001
-        log.exception("report interpretation failed")
+        log.error("report interpretation failed: %s", type(exc).__name__)
         insight = {
             "status": "failed",
-            "summary": f"解读失败：{exc}",
+            "summary": f"解读失败：{redact(str(exc), model_config.api_key)[:160]}",
             "markers": [],
             "questions_for_doctor": [],
             "citations": [],
@@ -65,11 +71,28 @@ async def upload_report(
     file: UploadFile = File(...),
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
+    model_config: ModelConfig = Depends(model_config_dependency),
 ) -> dict:
     content = await file.read()
     if len(content) > settings.max_upload_mb * 1024 * 1024:
         raise ApiError("file_too_large", f"文件不能超过 {settings.max_upload_mb} MB", 413)
     filename = file.filename or "report"
+
+    if report_service.is_image_filename(filename):
+        if model_config.vision is False:
+            raise ApiError("unsupported_image", report_service.IMAGE_GUIDANCE, 415)
+        text, error = await report_service.extract_image_text(filename, content, model_config)
+        if error:
+            raise ApiError("image_unreadable", error, 422)
+        if not report_service.parse_markers(text):
+            raise ApiError("image_unreadable", report_service.IMAGE_GUIDANCE, 422)
+        report = Report(user_id=user.id, filename=filename, status="parsing", raw_text=text[:20000])
+        db.add(report)
+        await db.commit()
+        await db.refresh(report)
+        asyncio.create_task(_process(report.id, filename, text, model_config))
+        return {"report_id": report.id, "status": report.status}
+
     text, error = report_service.extract_text(filename, content)
 
     report = Report(user_id=user.id, filename=filename, status="parsing", raw_text=text[:20000])
@@ -89,7 +112,7 @@ async def upload_report(
         }
         await db.commit()
     elif text.strip():
-        asyncio.create_task(_process(report.id, filename, text))
+        asyncio.create_task(_process(report.id, filename, text, model_config))
     else:
         report.status = "failed"
         report.insight = {
@@ -109,6 +132,7 @@ async def paste_report(
     payload: dict,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
+    model_config: ModelConfig = Depends(model_config_dependency),
 ) -> dict:
     text = str(payload.get("text", "")).strip()
     if len(text) < 10:
@@ -122,7 +146,7 @@ async def paste_report(
     db.add(report)
     await db.commit()
     await db.refresh(report)
-    asyncio.create_task(_process(report.id, report.filename, text))
+    asyncio.create_task(_process(report.id, report.filename, text, model_config))
     return {"report_id": report.id, "status": "parsing"}
 
 

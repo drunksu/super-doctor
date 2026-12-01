@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import ChatSession, Message
+from app.model_config import ModelConfig, redact
 
 log = logging.getLogger("super-doctor.memory.short")
 
@@ -50,9 +51,10 @@ async def count_messages(db: AsyncSession, session_id: str) -> int:
     return int(await db.scalar(select(func.count()).select_from(Message).where(Message.session_id == session_id)) or 0)
 
 
-async def summarize_session(session_id: str) -> None:
+async def summarize_session(session_id: str, model_config: ModelConfig | None = None) -> None:
     """Regenerate the session summary with the fast model. Safe to call in a background task."""
-    if not settings.live_model_enabled:
+    config = model_config or ModelConfig()
+    if not config.enabled:
         return
 
     from app.agents.models import get_model
@@ -76,14 +78,18 @@ async def summarize_session(session_id: str) -> None:
     try:
         from pydantic_ai import Agent
 
-        model = get_model("supervisor")
+        model = get_model("supervisor", config)
         if model is None:
             return
         agent = Agent(model, instructions=SUMMARY_PROMPT, model_settings={"max_tokens": 220})
         result = await agent.run(transcript[-6000:])
         summary = result.output.strip()
     except Exception as exc:  # noqa: BLE001 - a missing summary must never break a chat turn
-        log.warning("summarize failed for %s: %s", session_id, exc)
+        log.warning(
+            "summarize failed for %s: %s",
+            session_id,
+            redact(str(exc), config.api_key)[:160],
+        )
         return
 
     async with SessionFactory() as db:

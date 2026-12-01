@@ -1,4 +1,5 @@
 import { API_BASE, ApiError, getToken } from "./api";
+import { modelRequestHeaders } from "./model-config";
 import type { StreamEvent, StreamEventName } from "./types";
 
 const KNOWN_EVENTS = new Set<StreamEventName>([
@@ -70,6 +71,7 @@ export async function streamChat(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
+    ...modelRequestHeaders(),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 

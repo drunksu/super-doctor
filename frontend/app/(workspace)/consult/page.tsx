@@ -28,6 +28,7 @@ import {
   saveDemoReport,
 } from "@/lib/demo-store";
 import { AGENT_ORDER } from "@/lib/format";
+import { loadModelConfig } from "@/lib/model-config";
 import {
   IMAGE_REPORT_GUIDANCE,
   isImageReport,
@@ -269,12 +270,16 @@ export default function ConsultPage() {
         return;
       }
       if (isImageReport(file)) {
-        setUpload({
-          filename: file.name,
-          phase: "error",
-          message: IMAGE_REPORT_GUIDANCE,
-        });
-        return;
+        const config = loadModelConfig();
+        // A model marked text-only should not upload bytes that cannot be read.
+        if (!isLive || config?.vision === false) {
+          setUpload({
+            filename: file.name,
+            phase: "error",
+            message: IMAGE_REPORT_GUIDANCE,
+          });
+          return;
+        }
       }
 
       const run = uploadRun.current + 1;

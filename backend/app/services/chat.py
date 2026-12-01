@@ -17,21 +17,26 @@ from sqlalchemy import select
 
 from app.agents.demo import stream_demo
 from app.agents.pipeline import TurnContext, TurnResult, stream_turn
-from app.config import settings
 from app.db.models import ChatSession, IntakeForm, Message, Run, User
 from app.db.session import SessionFactory
 from app.memory import long_term, short_term
+from app.model_config import ModelConfig, redact
 from app.rag import citations_from, search
 from app.schemas import _as_utc
 
 log = logging.getLogger("super-doctor.chat")
 
 
-def use_mock() -> bool:
-    return not settings.live_model_enabled
+def use_mock(model_config: ModelConfig | None = None) -> bool:
+    return not (model_config or ModelConfig()).enabled
 
 
-async def build_context(user: User, session_id: str, text: str) -> TurnContext:
+async def build_context(
+    user: User,
+    session_id: str,
+    text: str,
+    model_config: ModelConfig | None = None,
+) -> TurnContext:
     async with SessionFactory() as db:
         profile = await long_term.profile_dict(db, user.id)
         form = await db.get(IntakeForm, session_id)
@@ -53,6 +58,7 @@ async def build_context(user: User, session_id: str, text: str) -> TurnContext:
         summary=summary,
         session_id=session_id,
         trace_id=uuid.uuid4().hex[:12],
+        model_config=model_config,
     )
 
 
@@ -133,15 +139,20 @@ async def save_assistant_message(
         return message.id
 
 
-async def run_turn_events(user: User, session_id: str, text: str):
+async def run_turn_events(
+    user: User,
+    session_id: str,
+    text: str,
+    model_config: ModelConfig | None = None,
+):
     """Yield (event, data) pairs for one turn and return the final result through closure."""
-    ctx = await build_context(user, session_id, text)
+    ctx = await build_context(user, session_id, text, model_config)
     # Say which memories this turn actually carries before the answer streams. It is a
     # separate event so `done` keeps its existing shape.
     yield ("memory", {"count": len(ctx.memories), "items": list(ctx.memories)})
     result = TurnResult()
     started = time.perf_counter()
-    generator = stream_demo(ctx, result) if use_mock() else stream_turn(ctx, result)
+    generator = stream_demo(ctx, result) if use_mock(model_config) else stream_turn(ctx, result)
     async for event, data in generator:
         yield event, data
     elapsed = int((time.perf_counter() - started) * 1000)
@@ -164,15 +175,28 @@ async def run_turn_events(user: User, session_id: str, text: str):
             "route": result.route,
         },
     )
-    asyncio.create_task(_background(user.id, session_id, text, result.text))
+    asyncio.create_task(_background(user.id, session_id, text, result.text, model_config))
 
 
-async def _background(user_id: str, session_id: str, user_text: str, answer: str) -> None:
+async def _background(
+    user_id: str,
+    session_id: str,
+    user_text: str,
+    answer: str,
+    model_config: ModelConfig | None = None,
+) -> None:
     try:
-        await short_term.summarize_session(session_id)
-        await long_term.extract_and_store(user_id, f"用户：{user_text}\nSuper-Doctor：{answer}")
+        await short_term.summarize_session(session_id, model_config)
+        await long_term.extract_and_store(
+            user_id,
+            f"用户：{user_text}\nSuper-Doctor：{answer}",
+            model_config,
+        )
     except Exception as exc:  # noqa: BLE001
-        log.warning("background task failed: %s", exc)
+        log.warning(
+            "background task failed: %s",
+            redact(str(exc), (model_config or ModelConfig()).api_key)[:200],
+        )
 
 
 async def ensure_session(user: User, session_id: str | None = None, title: str | None = None) -> ChatSession:
