@@ -273,7 +273,7 @@ export function uploadReport(file: File): Promise<UploadReportResponse> {
   return request<UploadReportResponse>("/reports", {
     method: "POST",
     body: form,
-    timeoutMs: 60_000,
+    timeoutMs: 120_000,
     extraHeaders: modelRequestHeaders(),
   });
 }
@@ -297,7 +297,7 @@ export type ModelTestResult = {
 export function testModelConnection(config: ModelConfig): Promise<ModelTestResult> {
   return request<ModelTestResult>("/model/test", {
     method: "POST",
-    timeoutMs: 60_000,
+    timeoutMs: 90_000,
     extraHeaders: modelRequestHeaders(config),
   });
 }
