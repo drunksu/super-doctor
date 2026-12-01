@@ -1,52 +1,45 @@
 "use client";
 
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
-  Circle,
-  CircleCheck,
   ClipboardCopy,
   FileText,
-  FileWarning,
   LoaderCircle,
-  MessageSquareText,
-  RotateCcw,
-  ScanLine,
-  ShieldCheck,
-  Sparkles,
-  TriangleAlert,
+  Plus,
+  UploadCloud,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppMode } from "@/components/app-mode-provider";
 import { CitationCard } from "@/components/citation-card";
+import { EditorialHero, Masthead, SectionNo } from "@/components/editorial";
 import { MarkerTable } from "@/components/marker-table";
-import { UploadZone } from "@/components/upload-zone";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageFooter } from "@/components/page-footer";
 import { ApiError, getReport, listReports, uploadReport } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { DEMO_REPORT } from "@/lib/demo-fixtures";
 import { loadDemoReport } from "@/lib/demo-store";
-import { formatDate, sexLabel } from "@/lib/format";
-import type { ReportInsight } from "@/lib/types";
+import { MARKER_STATUS_META, formatDate } from "@/lib/format";
+import type { ReportInsight, ReportListItem } from "@/lib/types";
 
-type Phase = "idle" | "uploading" | "parsing" | "ready" | "failed";
+const ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 
-const PARSE_STEPS = [
-  { label: "上传文件", detail: "安全接收 PDF / 图片", icon: FileText },
-  { label: "识别指标", detail: "抽取名称、数值与单位", icon: ScanLine },
-  { label: "生成解读", detail: "对照参考范围并引用指南", icon: Sparkles },
-];
+type Phase = "index" | "uploading" | "parsing" | "ready" | "failed";
 
 export default function ReportsPage() {
   const { mode } = useAppMode();
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [phase, setPhase] = useState<Phase>("index");
+  const [reports, setReports] = useState<ReportListItem[]>([]);
   const [report, setReport] = useState<ReportInsight | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [pendingName, setPendingName] = useState("");
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [copied, setCopied] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const timers = useRef<number[]>([]);
   const alive = useRef(true);
 
@@ -70,28 +63,28 @@ export default function ReportsPage() {
     };
   }, [clearTimers]);
 
-  // Show the most recent report from history, if the backend has one. Without this the
-  // page always looked empty even though /api/reports had data.
-  useEffect(() => {
-    if (mode !== "live") return;
-    let cancelled = false;
-    (async () => {
+  const loadList = useCallback(async () => {
+    if (mode === "checking") return;
+    if (mode === "live") {
       try {
-        const history = await listReports();
-        if (cancelled || history.length === 0) return;
-        const latest = await getReport(history[0].id);
-        if (cancelled) return;
-        setReport(latest);
-        setPhase("ready");
-        setProgress(100);
+        const rows = await listReports();
+        setReports(rows);
       } catch {
-        /* keep the upload zone */
+        setReports([]);
+        setError("无法读取报告列表");
+      } finally {
+        setLoadingList(false);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      return;
+    }
+    const { markers, ...rest } = DEMO_REPORT;
+    setReports([{ ...rest, marker_count: markers.length }]);
+    setLoadingList(false);
   }, [mode]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
 
   const startProgress = useCallback(
     (from: number) => {
@@ -118,7 +111,8 @@ export default function ReportsPage() {
       const timer = window.setTimeout(() => {
         if (!alive.current) return;
         clearTimers();
-        setReport(loadDemoReport(filename));
+        const demo = loadDemoReport(filename);
+        setReport(demo);
         setProgress(100);
         setPhase("ready");
       }, 1400);
@@ -137,6 +131,7 @@ export default function ReportsPage() {
           setReport(data);
           setProgress(100);
           setPhase("ready");
+          void loadList();
           return;
         }
         if (data.status === "failed") {
@@ -153,16 +148,14 @@ export default function ReportsPage() {
           clearTimers();
           setPhase("failed");
           setError(
-            pollError instanceof ApiError
-              ? pollError.message
-              : "报告解析超时，请稍后重试",
+            pollError instanceof ApiError ? pollError.message : "报告解析超时，请稍后重试",
           );
           return;
         }
         track(window.setTimeout(() => void poll(id, attempt + 1), 1600));
       }
     },
-    [clearTimers, track],
+    [clearTimers, loadList, track],
   );
 
   const handleFile = useCallback(
@@ -189,25 +182,50 @@ export default function ReportsPage() {
         if (!alive.current) return;
         setPhase("failed");
         setError(
-          uploadError instanceof ApiError
-            ? uploadError.message
-            : "上传失败，请检查网络后重试",
+          uploadError instanceof ApiError ? uploadError.message : "上传失败，请检查网络后重试",
         );
       }
     },
     [loadDemo, mode, poll, startProgress],
   );
 
+  const openReport = useCallback(
+    async (item: ReportListItem) => {
+      setError(null);
+      setChecked(new Set());
+      setPendingName(item.filename);
+      if (mode !== "live") {
+        setReport(loadDemoReport(item.filename));
+        setPhase("ready");
+        return;
+      }
+      setPhase("parsing");
+      setProgress(20);
+      try {
+        const data = await getReport(item.id);
+        if (!alive.current) return;
+        setReport(data);
+        setProgress(100);
+        setPhase("ready");
+      } catch {
+        setPhase("failed");
+        setError("这份报告暂时打不开，请稍后重试");
+      }
+    },
+    [mode],
+  );
+
   const reset = useCallback(() => {
     clearTimers();
-    setPhase("idle");
+    setPhase("index");
     setReport(null);
     setError(null);
     setProgress(0);
     setChecked(new Set());
     setPendingName("");
     setCopied(false);
-  }, [clearTimers]);
+    void loadList();
+  }, [clearTimers, loadList]);
 
   const toggleQuestion = (index: number) => {
     setChecked((previous) => {
@@ -240,404 +258,357 @@ export default function ReportsPage() {
         critical: report.markers.filter((marker) => marker.status === "critical").length,
       }
     : { high: 0, low: 0, normal: 0, critical: 0 };
+  const abnormal = counts.high + counts.low + counts.critical;
+  const latest = reports[0];
 
-  const activeStep = progress >= 82 ? 2 : progress >= 28 ? 1 : 0;
+  const pagePadding = "px-4 sm:px-10 xl:px-16";
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 xl:px-8">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-ink sm:text-[24px]">
-              报告解读
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            {phase === "ready" ? (
-              <UploadZone
-                onFile={handleFile}
-                busy={false}
-                compact
-                className="mt-0"
-              />
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={ACCEPT}
+        className="sr-only"
+        aria-label="上传报告文件"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleFile(file);
+          event.target.value = "";
+        }}
+      />
+
+      <div className={cn("min-h-0 flex-1 overflow-y-auto", pagePadding)}>
+        <Masthead label="Super-Doctor · 报告" tip="每项指标都标注参考范围与指南出处，可以逐项回看原文段落。" />
+
+        {phase === "index" ? (
+          <>
+            <EditorialHero
+              title={
+                <>
+                  把体检报告，
+                  <br />
+                  读成<em>人话</em>。
+                </>
+              }
+              aside={
+                latest ? (
+                  <>
+                    已解读 {reports.length} 份
+                    <br />
+                    最近 {formatDate(latest.created_at)}
+                  </>
+                ) : (
+                  <>还没有报告</>
+                )
+              }
+            />
+
+            {error ? (
+              <p role="alert" className="mt-4 text-[12.5px] text-ink">
+                {error}
+              </p>
             ) : null}
-            {phase === "ready" ? (
-              <Button
+
+            <div className="grid grid-cols-1 gap-x-14 pb-8 md:grid-cols-2">
+              {reports.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => void openReport(item)}
+                  className="group flex items-start gap-5 border-b border-line py-5 text-left transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                >
+                  <SectionNo>{String(index + 1).padStart(2, "0")}</SectionNo>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-serif text-[18px] font-bold leading-[1.4] text-ink group-hover:text-brand">
+                      {item.filename.replace(/\.(pdf|txt|csv)$/i, "")}
+                    </span>
+                    <span className="mt-1 block text-[12.5px] leading-[1.7] text-muted">
+                      {item.summary ? (
+                        <span className="line-clamp-2">
+                          {item.summary.split("。")[0]}。
+                        </span>
+                      ) : (
+                        `${formatDate(item.created_at)} · ${item.marker_count} 项指标`
+                      )}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    className="mt-1 size-4 shrink-0 text-brand transition-transform group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
+                </button>
+              ))}
+
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={reset}
-                className="h-8"
+                onClick={() => fileInputRef.current?.click()}
+                className="group flex items-start gap-5 border-b border-line py-5 text-left transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
               >
-                <RotateCcw className="size-3.5" aria-hidden />
-                返回
-              </Button>
-            ) : null}
-          </div>
-        </header>
+                <SectionNo>
+                  {String(reports.length + 1).padStart(2, "0")}
+                </SectionNo>
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <UploadCloud className="size-4 text-brand" aria-hidden />
+                  <span className="font-serif text-[18px] font-bold leading-[1.4] text-ink group-hover:text-brand">
+                    上传新报告
+                  </span>
+                </span>
+                <Plus className="mt-1 size-4 shrink-0 text-brand" aria-hidden />
+              </button>
+            </div>
 
-        {phase === "idle" ? (
-          <div className="flex min-h-[calc(100dvh-200px)] flex-col justify-center py-4">
-            <div className="grid gap-4 lg:grid-cols-[1.55fr_0.45fr]">
-              <UploadZone
-                onFile={handleFile}
-                onDemo={() => loadDemo()}
-                className="min-h-[380px]"
-              />
-
-              <div>
-                <div className="card flex flex-col gap-3 p-4">
-                  <div className="flex items-start gap-2">
-                    <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-brand/70" aria-hidden />
-                    <p className="text-[13px] leading-[1.7] text-muted">
-                      文件仅用于本次解读；不提供诊断，异常指标需要由医生结合病史判断。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => loadDemo()}
-                    className="inline-flex items-center gap-1 self-start text-[13px] font-medium text-brand hover:underline"
-                  >
-                    载入示例报告
-                    <span aria-hidden>→</span>
-                  </button>
-                </div>
+            {loadingList && reports.length === 0 ? (
+              <div className="space-y-2 pb-8" aria-label="正在加载报告">
+                <div className="skeleton h-4 w-1/3" />
+                <div className="skeleton h-4 w-1/2" />
               </div>
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[12.5px] text-faint">
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="size-3 text-brand/50" aria-hidden />
-                文件仅用于本次解读
-              </span>
-              <span className="text-line-strong" aria-hidden>
-                ·
-              </span>
-              <span>指标结构化 + 参考范围对照</span>
-              <span className="text-line-strong" aria-hidden>
-                ·
-              </span>
-              <span>结果需由医生结合病史确认</span>
-            </div>
-          </div>
+            ) : null}
+          </>
         ) : null}
 
         {phase === "uploading" || phase === "parsing" ? (
-          <div className="mt-6">
-            <div className="card relative overflow-hidden p-6 sm:p-8">
-              <div className="mx-auto max-w-[560px] text-center">
-                <span className="relative mx-auto grid size-12 place-items-center rounded-[14px] border border-line bg-brand-soft text-brand">
-                  <LoaderCircle className="size-5 animate-spin" aria-hidden />
-                  <span className="absolute inset-0 animate-ping rounded-[14px] border border-brand/25" aria-hidden />
-                </span>
-                <h2 className="mt-3 text-[16px] font-semibold tracking-[-0.01em] text-ink">
-                  {phase === "uploading" ? "正在上传报告" : "正在解读报告"}
-                </h2>
-                <p className="mt-1 truncate text-[12.5px] text-muted">{pendingName || "报告文件"}</p>
-
-                <div className="mt-5">
-                  <div className="flex items-center justify-between text-[12.5px] text-faint">
-                    <span>解析进度</span>
-                    <span className="tabular-nums font-medium text-brand">{progress}%</span>
-                  </div>
+          <>
+            <EditorialHero title={<>正在读这份报告。</>} />
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>01</SectionNo>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-[13px] text-ink">
+                  <LoaderCircle className="size-3.5 animate-spin text-brand" aria-hidden />
+                  <span className="truncate">{pendingName || "报告文件"}</span>
+                  <span className="ml-auto tabular-nums text-brand">{progress}%</span>
+                </div>
+                <div
+                  className="mt-3 h-1 overflow-hidden rounded-full bg-surface-2"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress}
+                  aria-label="报告解析进度"
+                >
                   <div
-                    className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progress}
-                    aria-label="报告解析进度"
-                  >
-                    <div
-                      className="h-full rounded-full bg-brand transition-[width] duration-500 ease-out"
-                      style={{ width: `${Math.max(progress, 4)}%` }}
-                    />
-                  </div>
+                    className="h-full rounded-full bg-brand transition-[width] duration-500 ease-out"
+                    style={{ width: `${Math.max(progress, 4)}%` }}
+                  />
                 </div>
-
-                <div className="mt-6 grid grid-cols-3 gap-2">
-                  {PARSE_STEPS.map((step, index) => {
-                    const done = index < activeStep;
-                    const active = index === activeStep;
-                    const Icon = step.icon;
-                    return (
-                      <div
-                        key={step.label}
-                        className={cn(
-                          "rounded-[10px] border px-2 py-2.5 text-center transition-colors",
-                          done
-                            ? "border-line bg-surface-2"
-                            : active
-                              ? "border-brand/30 bg-brand-soft/60"
-                              : "border-line bg-surface-2/50",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "mx-auto grid size-6 place-items-center rounded-full",
-                            done
-                              ? "bg-surface-2 text-muted"
-                              : active
-                                ? "bg-brand/10 text-brand"
-                                : "bg-surface-2 text-faint",
-                          )}
-                        >
-                          {done ? (
-                            <CircleCheck className="size-3.5" aria-hidden />
-                          ) : active ? (
-                            <Icon className="size-3" aria-hidden />
-                          ) : (
-                            <Icon className="size-3" aria-hidden />
-                          )}
-                        </span>
-                        <p
-                          className={cn(
-                            "mt-1 text-[12.5px] font-medium",
-                            done ? "text-muted" : active ? "text-brand" : "text-faint",
-                          )}
-                        >
-                          {step.label}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="mt-6 space-y-2 text-left">
-                  <Skeleton className="h-3 w-[38%]" />
-                  <Skeleton className="h-3 w-full" />
-                  <Skeleton className="h-3 w-[88%]" />
-                  <Skeleton className="h-3 w-[62%]" />
-                </div>
-
                 <button
                   type="button"
                   onClick={reset}
-                  className="mt-5 text-[12.5px] text-faint hover:text-muted"
+                  className="mt-4 text-[12.5px] text-muted transition-colors hover:text-ink"
                 >
                   取消并返回
                 </button>
               </div>
-            </div>
-          </div>
+            </section>
+          </>
         ) : null}
 
         {phase === "failed" ? (
-          <div className="mt-6">
-            <div className="card px-6 py-12 text-center">
-              <span className="mx-auto grid size-12 place-items-center rounded-full bg-red-50 text-red-500">
-                <FileWarning className="size-5" aria-hidden />
-              </span>
-              <h2 className="mt-3 text-[15px] font-semibold text-ink">报告解析失败</h2>
-              <p className="mx-auto mt-1 max-w-[400px] text-[12.5px] leading-relaxed text-muted">
-                {error ?? "请确认文件清晰完整，或更换一份报告后重试。"}
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <Button type="button" variant="primary" size="sm" onClick={reset}>
-                  <RotateCcw className="size-3.5" aria-hidden />
-                  重新上传
-                </Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => loadDemo()}>
-                  使用示例报告
-                </Button>
+          <>
+            <EditorialHero title={<>这份报告，暂时没读出来。</>} />
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>01</SectionNo>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] leading-[1.8] text-ink">
+                  {error ?? "请确认文件清晰完整，或更换一份报告后重试。"}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3 text-[12.5px]">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="rounded-[8px] bg-brand px-3 py-1.5 text-white transition-opacity hover:opacity-90"
+                  >
+                    重新上传
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="rounded-[8px] border border-line px-3 py-1.5 text-ink transition-colors hover:border-line-strong"
+                  >
+                    返回报告列表
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
+            </section>
+          </>
         ) : null}
 
         {phase === "ready" && report ? (
-          <div className="mt-5 space-y-4">
-            <section className="card relative overflow-hidden p-5">
-              <span
-                className="absolute inset-y-0 left-0 w-[2px] bg-brand"
-                aria-hidden
-              />
-              <div className="flex flex-wrap items-start justify-between gap-3 pl-1">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-[11px] border border-line bg-surface-2 text-muted">
-                    <FileText className="size-[18px]" aria-hidden />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
-                      {report.filename}
-                    </h2>
-                    <p className="mt-0.5 text-[12.5px] text-muted">
-                      {formatDate(report.created_at)} 上传 · {report.markers.length} 项指标
-                      {report.patient_hint
-                        ? ` · ${sexLabel(report.patient_hint.sex)} ${
-                            report.patient_hint.age ? `${report.patient_hint.age} 岁` : ""
-                          }`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="ok" dot>
-                    解析完成
-                  </Badge>
-                  {mode === "demo" ? (
-                    <span className="text-[12.5px] text-faint">示例数据</span>
-                  ) : null}
-                </div>
-              </div>
+          <>
+            <div className="flex items-center justify-between gap-3 pt-5">
+              <button
+                type="button"
+                onClick={reset}
+                className="inline-flex items-center gap-1.5 text-[12.5px] text-muted transition-colors hover:text-ink"
+              >
+                <ArrowLeft className="size-3.5" aria-hidden />
+                返回报告列表
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 text-[12.5px] text-brand transition-opacity hover:opacity-80"
+              >
+                <UploadCloud className="size-3.5" aria-hidden />
+                上传新报告
+              </button>
+            </div>
 
-              <div className="mt-4 rounded-[11px] border border-line bg-surface-2/60 px-4 py-3.5">
-                <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-brand">
-                  <Sparkles className="size-3" aria-hidden />
-                  通俗解读
-                </div>
-                <p className="mt-1.5 text-[12.5px] leading-[1.9] text-ink">
+            <div className="flex flex-wrap items-end justify-between gap-6 border-b border-line py-6">
+              <h1 className="max-w-[760px] break-words font-serif text-[clamp(26px,3vw,38px)] font-extrabold leading-[1.3] text-ink">
+                {report.filename.replace(/\.(pdf|txt|csv)$/i, "")}
+              </h1>
+              <div className="text-right text-[12.5px] leading-[2] text-faint">
+                {formatDate(report.created_at)}
+                <br />
+                {report.markers.length} 项指标 · {abnormal} 项待关注
+              </div>
+            </div>
+
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>01</SectionNo>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-serif text-[18px] font-bold text-ink">解读摘要</h2>
+                <p className="mt-2 max-w-[820px] font-serif text-[14px] leading-[1.9] text-ink">
                   {report.summary}
                 </p>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[12.5px] text-muted">
-                  {report.markers.length} 项指标
-                </span>
-                {counts.high > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[12.5px] font-medium text-amber-700">
-                    {counts.high} 项偏高
-                  </span>
-                ) : null}
-                {counts.low > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[12.5px] font-medium text-sky-700">
-                    {counts.low} 项偏低
-                  </span>
-                ) : null}
-                {counts.critical > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[12.5px] font-medium text-red-700">
-                    <TriangleAlert className="size-2.5" aria-hidden />
-                    {counts.critical} 项危急
-                  </span>
-                ) : null}
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12.5px] font-medium text-emerald-700">
-                  {counts.normal} 项正常
-                </span>
-              </div>
-            </section>
-
-            <section>
-              <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-                    指标明细
-                  </h2>
-                </div>
-                <span className="text-[12.5px] text-faint">
-                  异常指标按颜色高亮 · 危急项需尽快就医
-                </span>
-              </div>
-              <MarkerTable markers={report.markers} />
-            </section>
-
-            <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-              <section className="card p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                      <MessageSquareText className="size-4 text-brand" aria-hidden />
-                      可以问医生的问题
-                    </h2>
-                    <p className="mt-0.5 text-[13px] text-muted">
-                      勾选已经问过的问题，就诊时逐条核对
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void copyQuestions()}
-                    className="h-8 shrink-0 px-2.5 text-[12.5px]"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="size-3 text-brand" aria-hidden />
-                        已复制
-                      </>
-                    ) : (
-                      <>
-                        <ClipboardCopy className="size-3" aria-hidden />
-                        复制
-                      </>
-                    )}
-                  </Button>
-                </div>
-
-                <ul className="mt-3 space-y-1">
-                  {report.questions_for_doctor.map((question, index) => {
-                    const done = checked.has(index);
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+                  {(["critical", "high", "low", "normal"] as const).map((status) => {
+                    const count =
+                      status === "critical"
+                        ? counts.critical
+                        : status === "high"
+                          ? counts.high
+                          : status === "low"
+                            ? counts.low
+                            : counts.normal;
+                    if (count === 0) return null;
+                    const meta = MARKER_STATUS_META[status];
                     return (
-                      <li key={question}>
-                        <button
-                          type="button"
-                          onClick={() => toggleQuestion(index)}
-                          aria-pressed={done}
-                          className={cn(
-                            "flex w-full items-start gap-2.5 rounded-[9px] border px-2 py-2 text-left transition-colors",
-                            done
-                              ? "border-brand/25 bg-brand-soft/70"
-                              : "border-transparent hover:border-line hover:bg-surface-2",
-                          )}
-                        >
-                          {done ? (
-                            <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
-                          ) : (
-                            <Circle className="mt-0.5 size-3.5 shrink-0 text-line-strong" aria-hidden />
-                          )}
-                          <span
-                            className={cn(
-                              "text-[13px] leading-relaxed",
-                              done ? "text-faint line-through" : "text-muted",
-                            )}
-                          >
-                            {question}
-                          </span>
-                        </button>
-                      </li>
+                      <span
+                        key={status}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
+                          meta.className,
+                        )}
+                      >
+                        <span
+                          className="size-1.5 rounded-full"
+                          style={{ backgroundColor: meta.dot }}
+                          aria-hidden
+                        />
+                        {count} 项{meta.label}
+                      </span>
                     );
                   })}
-                </ul>
+                </div>
+              </div>
+            </section>
+
+            <section className="flex items-start gap-5 border-b border-line py-6">
+              <SectionNo>02</SectionNo>
+              <div className="min-w-0 flex-1">
+                <h2 className="mb-3 font-serif text-[18px] font-bold text-ink">指标明细</h2>
+                <MarkerTable markers={report.markers} />
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 gap-x-12 lg:grid-cols-2">
+              <section className="flex items-start gap-5 border-b border-line py-6">
+                <SectionNo>03</SectionNo>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="font-serif text-[18px] font-bold text-ink">
+                      问医生的问题
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => void copyQuestions()}
+                      className="inline-flex items-center gap-1 text-[12.5px] text-muted transition-colors hover:text-ink"
+                    >
+                      {copied ? (
+                        <Check className="size-3 text-brand" aria-hidden />
+                      ) : (
+                        <ClipboardCopy className="size-3" aria-hidden />
+                      )}
+                      {copied ? "已复制" : "复制"}
+                    </button>
+                  </div>
+                  <ul className="mt-3">
+                    {report.questions_for_doctor.map((question, index) => {
+                      const done = checked.has(index);
+                      return (
+                        <li key={question}>
+                          <button
+                            type="button"
+                            onClick={() => toggleQuestion(index)}
+                            aria-pressed={done}
+                            className="flex w-full items-start gap-2.5 border-b border-dashed border-line py-2 text-left last:border-b-0"
+                          >
+                            <span
+                              className={cn(
+                                "mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border",
+                                done
+                                  ? "border-brand bg-brand text-white"
+                                  : "border-line-strong",
+                              )}
+                              aria-hidden
+                            >
+                              {done ? <Check className="size-2.5" /> : null}
+                            </span>
+                            <span
+                              className={cn(
+                                "text-[13px] leading-[1.7]",
+                                done ? "text-faint line-through" : "text-muted",
+                              )}
+                            >
+                              {question}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               </section>
 
-              <div className="space-y-3">
-                <section className="card p-5">
-                  <h2 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                    <FileText className="size-4 text-brand" aria-hidden />
-                    引用来源
-                  </h2>
-                  <p className="mt-0.5 text-[13px] text-muted">
-                    本页解读依据的指南段落
-                  </p>
-                  <div className="mt-3 space-y-2">
-                    {report.citations.length > 0 ? (
-                      report.citations.map((citation, index) => (
+              <section className="flex items-start gap-5 border-b border-line py-6">
+                <SectionNo>04</SectionNo>
+                <div className="min-w-0 flex-1">
+                  <h2 className="mb-3 font-serif text-[18px] font-bold text-ink">引用来源</h2>
+                  {report.citations.length > 0 ? (
+                    <div className="space-y-2">
+                      {report.citations.map((citation, index) => (
                         <CitationCard
                           key={citation.id}
                           citation={citation}
                           index={index}
                           variant="report"
                         />
-                      ))
-                    ) : (
-                      <p className="rounded-[9px] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-faint">
-                        暂无引用来源
-                      </p>
-                    )}
-                  </div>
-                </section>
-
-                <div className="flex gap-2.5 rounded-[12px] border border-line bg-surface-2/70 px-3.5 py-3">
-                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
-                  <p className="text-[12.5px] leading-[1.7] text-muted">
-                    {report.disclaimer}
-                  </p>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[12.5px] text-faint">这份解读没有引用指南段落。</p>
+                  )}
                 </div>
-              </div>
+              </section>
             </div>
-          </div>
+
+            {error ? (
+              <p role="alert" className="py-3 text-[12.5px] text-ink">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex items-center gap-2 pb-8 pt-4 text-[12.5px] text-faint">
+              <FileText className="size-3.5" aria-hidden />
+              {mode === "demo" ? "示例报告" : "报告已存入历史"}
+            </div>
+          </>
         ) : null}
       </div>
+
+      <PageFooter className={pagePadding} right="引用：中文临床指南库" />
     </div>
   );
 }
