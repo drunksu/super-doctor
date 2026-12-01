@@ -18,9 +18,18 @@ import { MarkerTable } from "@/components/marker-table";
 import { PageFooter } from "@/components/page-footer";
 import { ApiError, getReport, listReports, uploadReport } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { DEMO_REPORT } from "@/lib/demo-fixtures";
-import { loadDemoReport } from "@/lib/demo-store";
+import {
+  findDemoReport,
+  loadDemoReports,
+  loadSampleReport,
+  saveDemoReport,
+} from "@/lib/demo-store";
 import { MARKER_STATUS_META, formatDate } from "@/lib/format";
+import {
+  IMAGE_REPORT_GUIDANCE,
+  isImageReport,
+  validateReportFile,
+} from "@/lib/report-upload";
 import type { ReportInsight, ReportListItem } from "@/lib/types";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
@@ -77,8 +86,8 @@ export default function ReportsPage() {
       }
       return;
     }
-    const { markers, ...rest } = DEMO_REPORT;
-    setReports([{ ...rest, marker_count: markers.length }]);
+    const rows = loadDemoReports();
+    setReports(rows);
     setLoadingList(false);
   }, [mode]);
 
@@ -111,14 +120,23 @@ export default function ReportsPage() {
       const timer = window.setTimeout(() => {
         if (!alive.current) return;
         clearTimers();
-        const demo = loadDemoReport(filename);
+        const sample = loadSampleReport(filename);
+        const demo: ReportInsight = {
+          ...sample,
+          id: `report-demo-${Date.now().toString(36)}`,
+          filename: sample.filename,
+          created_at: new Date().toISOString(),
+          status: "ready",
+        };
+        saveDemoReport(demo);
         setReport(demo);
         setProgress(100);
         setPhase("ready");
+        void loadList();
       }, 1400);
       track(timer);
     },
-    [clearTimers, startProgress, track],
+    [clearTimers, loadList, startProgress, track],
   );
 
   const poll = useCallback(
@@ -165,6 +183,18 @@ export default function ReportsPage() {
       setChecked(new Set());
       setPendingName(file.name);
 
+      const invalid = validateReportFile(file);
+      if (invalid) {
+        setPhase("failed");
+        setError(invalid);
+        return;
+      }
+      if (isImageReport(file)) {
+        setPhase("failed");
+        setError(IMAGE_REPORT_GUIDANCE);
+        return;
+      }
+
       if (mode !== "live") {
         loadDemo(file.name);
         return;
@@ -195,8 +225,15 @@ export default function ReportsPage() {
       setChecked(new Set());
       setPendingName(item.filename);
       if (mode !== "live") {
-        setReport(loadDemoReport(item.filename));
+        const demo = findDemoReport(item.id);
+        if (!demo) {
+          setPhase("failed");
+          setError("这份报告暂时打不开，请稍后重试");
+          return;
+        }
+        setReport(demo);
         setPhase("ready");
+        setProgress(100);
         return;
       }
       setPhase("parsing");
@@ -215,8 +252,49 @@ export default function ReportsPage() {
     [mode],
   );
 
+  const openReportById = useCallback(
+    async (id: string) => {
+      setError(null);
+      setChecked(new Set());
+      if (mode !== "live") {
+        const demo = findDemoReport(id);
+        if (demo) {
+          setReport(demo);
+          setPhase("ready");
+          setProgress(100);
+        }
+        return;
+      }
+      setPhase("parsing");
+      setProgress(20);
+      try {
+        const data = await getReport(id);
+        if (!alive.current) return;
+        setReport(data);
+        setProgress(100);
+        setPhase("ready");
+      } catch {
+        setPhase("failed");
+        setError("这份报告暂时打不开，请稍后重试");
+      }
+    },
+    [mode],
+  );
+
+  const queryOpened = useRef(false);
+  useEffect(() => {
+    if (mode === "checking" || queryOpened.current) return;
+    const id = new URLSearchParams(window.location.search).get("report");
+    if (!id) return;
+    queryOpened.current = true;
+    void openReportById(id);
+  }, [mode, openReportById]);
+
   const reset = useCallback(() => {
     clearTimers();
+    if (window.location.search) {
+      window.history.replaceState(null, "", "/reports");
+    }
     setPhase("index");
     setReport(null);
     setError(null);

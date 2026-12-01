@@ -1,14 +1,17 @@
 "use client";
 
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, FileUp, Square } from "lucide-react";
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
+  type DragEvent,
 } from "react";
 import { cn } from "@/lib/cn";
+import { REPORT_ACCEPT } from "@/lib/report-upload";
 
 export type ComposerHandle = { focus: () => void };
 
@@ -17,16 +20,19 @@ type ComposerProps = {
   onChange: (value: string) => void;
   onSend: (text: string) => void;
   onStop: () => void;
+  onFile?: (file: File) => void;
   streaming: boolean;
   placeholder?: string;
   className?: string;
 };
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
-  { value, onChange, onSend, onStop, streaming, placeholder, className },
+  { value, onChange, onSend, onStop, onFile, streaming, placeholder, className },
   ref,
 ) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
 
   useImperativeHandle(
     ref,
@@ -49,15 +55,65 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     onSend(text);
   }, [onSend, streaming, value]);
 
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) onFile?.(file);
+  };
+
   return (
     <div
       data-testid="composer"
+      onDragEnter={(event) => {
+        if (!onFile) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (!onFile) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!onFile) return;
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setDragging(false);
+      }}
+      onDrop={handleDrop}
       className={cn(
         "flex items-end gap-2 rounded-[14px] border border-line bg-surface px-3 py-2",
         "transition-[border-color,box-shadow] duration-150 focus-within:border-brand/60 focus-within:shadow-[0_0_0_3px_rgba(15,118,110,0.12)]",
+        dragging && "border-brand bg-brand-soft/30",
         className,
       )}
     >
+      {onFile ? (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={REPORT_ACCEPT}
+            className="sr-only"
+            aria-label="上传报告文件"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onFile(file);
+              event.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="上传报告"
+            title="上传报告"
+            className="mb-0.5 grid size-8 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          >
+            <FileUp className="size-[17px]" strokeWidth={1.8} aria-hidden />
+          </button>
+        </>
+      ) : null}
+
       <textarea
         ref={textareaRef}
         value={value}

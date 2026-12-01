@@ -7,6 +7,7 @@ import { Composer, type ComposerHandle } from "@/components/composer";
 import { InfoTip } from "@/components/info-tip";
 import { MessageBubble } from "@/components/message-bubble";
 import { PageFooter } from "@/components/page-footer";
+import { UploadNotice, type ReportUploadState } from "@/components/upload-notice";
 import { cn } from "@/lib/cn";
 import type { Citation, TimelineChip, UiMessage } from "@/lib/types";
 
@@ -18,9 +19,12 @@ export type ChatPanelProps = {
   streaming: boolean;
   timeline: TimelineChip[] | null;
   memories: string[] | null;
+  upload: ReportUploadState | null;
   highlight: { messageId: string; index: number } | null;
   onSend: (text: string) => void;
   onStop: () => void;
+  onUpload: (file: File) => void;
+  onDismissUpload: () => void;
   onNew: () => void;
   onOpenSessions: () => void;
   onOpenContext: () => void;
@@ -35,9 +39,12 @@ export function ChatPanel({
   streaming,
   timeline,
   memories,
+  upload,
   highlight,
   onSend,
   onStop,
+  onUpload,
+  onDismissUpload,
   onNew,
   onOpenSessions,
   onOpenContext,
@@ -146,12 +153,14 @@ export function ChatPanel({
             />
           </div>
           <div className="w-full max-w-[640px]">
+            <UploadNotice upload={upload} onDismiss={onDismissUpload} />
             <Composer
               ref={composerRef}
               value={draft}
               onChange={setDraft}
               onSend={(text) => send(text)}
               onStop={onStop}
+              onFile={onUpload}
               streaming={streaming}
               placeholder="描述你的症状，或直接提问…"
             />
@@ -274,12 +283,14 @@ export function ChatPanel({
 
       <div className="shrink-0 border-t border-line px-3 py-3 sm:px-6">
         <div className="mx-auto w-full max-w-[820px]">
+          <UploadNotice upload={upload} onDismiss={onDismissUpload} />
           <Composer
             ref={composerRef}
             value={draft}
             onChange={setDraft}
             onSend={(text) => send(text)}
             onStop={onStop}
+            onFile={onUpload}
             streaming={streaming}
             placeholder="继续描述，或回答医生的问题…"
           />

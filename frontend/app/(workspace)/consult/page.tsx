@@ -10,9 +10,11 @@ import {
   ApiError,
   clearSession,
   createSession,
+  getReport,
   getSessionMessages,
   isAbortError,
   listSessions,
+  uploadReport,
 } from "@/lib/api";
 import { buildDemoStream, replayDemoStream } from "@/lib/demo-script";
 import {
@@ -21,13 +23,22 @@ import {
   loadDemoMessages,
   loadDemoProfile,
   loadDemoSessions,
+  loadSampleReport,
   saveDemoConversation,
+  saveDemoReport,
 } from "@/lib/demo-store";
 import { AGENT_ORDER } from "@/lib/format";
+import {
+  IMAGE_REPORT_GUIDANCE,
+  isImageReport,
+  validateReportFile,
+} from "@/lib/report-upload";
 import { streamChat } from "@/lib/sse";
+import type { ReportUploadState } from "@/components/upload-notice";
 import type {
   AgentId,
   Citation,
+  ReportInsight,
   SessionSummary,
   StreamEvent,
   TimelineChip,
@@ -56,6 +67,7 @@ export default function ConsultPage() {
   const [streaming, setStreaming] = useState(false);
   const [timeline, setTimeline] = useState<TimelineChip[] | null>(null);
   const [runMemories, setRunMemories] = useState<string[] | null>(null);
+  const [upload, setUpload] = useState<ReportUploadState | null>(null);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
   const [highlight, setHighlight] = useState<{ messageId: string; index: number } | null>(
     null,
@@ -68,6 +80,8 @@ export default function ConsultPage() {
   const messagesRef = useRef<UiMessage[]>([]);
   const persistRef = useRef(false);
   const highlightTimer = useRef<number | null>(null);
+  const uploadRun = useRef(0);
+  const uploadTimers = useRef<number[]>([]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -140,6 +154,8 @@ export default function ConsultPage() {
     return () => {
       abortRef.current?.abort();
       if (highlightTimer.current) window.clearTimeout(highlightTimer.current);
+      uploadRun.current += 1;
+      uploadTimers.current.forEach((timer) => window.clearTimeout(timer));
     };
   }, []);
 
@@ -244,6 +260,125 @@ export default function ConsultPage() {
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
   }, []);
+
+  const handleReportFile = useCallback(
+    async (file: File) => {
+      const invalid = validateReportFile(file);
+      if (invalid) {
+        setUpload({ filename: file.name, phase: "error", message: invalid });
+        return;
+      }
+      if (isImageReport(file)) {
+        setUpload({
+          filename: file.name,
+          phase: "error",
+          message: IMAGE_REPORT_GUIDANCE,
+        });
+        return;
+      }
+
+      const run = uploadRun.current + 1;
+      uploadRun.current = run;
+      uploadTimers.current.forEach((timer) => window.clearTimeout(timer));
+      uploadTimers.current = [];
+      setUpload({ filename: file.name, phase: "uploading", progress: 0 });
+
+      if (!isLive) {
+        const parsing = window.setTimeout(() => {
+          if (run !== uploadRun.current) return;
+          setUpload((current) =>
+            current ? { ...current, phase: "parsing", progress: 35 } : current,
+          );
+        }, 500);
+        const ready = window.setTimeout(() => {
+          if (run !== uploadRun.current) return;
+          const sample = loadSampleReport(file.name);
+          const report: ReportInsight = {
+            ...sample,
+            id: `report-demo-${Date.now().toString(36)}`,
+            filename: file.name,
+            created_at: new Date().toISOString(),
+            status: "ready",
+          };
+          saveDemoReport(report);
+          setUpload({
+            filename: file.name,
+            phase: "ready",
+            progress: 100,
+            reportId: report.id,
+          });
+        }, 1600);
+        uploadTimers.current.push(parsing, ready);
+        return;
+      }
+
+      try {
+        const uploaded = await uploadReport(file);
+        if (run !== uploadRun.current) return;
+        setUpload({ filename: file.name, phase: "parsing", progress: 12 });
+
+        const poll = async (attempt: number): Promise<void> => {
+          if (run !== uploadRun.current) return;
+          try {
+            const data = await getReport(uploaded.report_id);
+            if (run !== uploadRun.current) return;
+            if (data.status === "ready") {
+              setUpload({
+                filename: data.filename || file.name,
+                phase: "ready",
+                progress: 100,
+                reportId: data.id,
+              });
+              return;
+            }
+            if (data.status === "failed") {
+              setUpload({
+                filename: file.name,
+                phase: "error",
+                message: data.summary || "报告解析失败，请更换 PDF 后重试",
+              });
+              return;
+            }
+            setUpload((current) =>
+              current
+                ? {
+                    ...current,
+                    phase: "parsing",
+                    progress: Math.min(92, (current.progress ?? 12) + 8),
+                  }
+                : current,
+            );
+            const timer = window.setTimeout(() => void poll(attempt + 1), 1300);
+            uploadTimers.current.push(timer);
+          } catch (error) {
+            if (run !== uploadRun.current) return;
+            if (attempt >= 10) {
+              setUpload({
+                filename: file.name,
+                phase: "error",
+                message:
+                  error instanceof ApiError ? error.message : "报告解析超时，请稍后重试",
+              });
+              return;
+            }
+            const timer = window.setTimeout(() => void poll(attempt + 1), 1600);
+            uploadTimers.current.push(timer);
+          }
+        };
+        // Keep the parsing state readable even when the backend finishes instantly.
+        const firstPoll = window.setTimeout(() => void poll(0), 600);
+        uploadTimers.current.push(firstPoll);
+      } catch (error) {        if (run !== uploadRun.current) return;
+        setUpload({
+          filename: file.name,
+          phase: "error",
+          message:
+            error instanceof ApiError ? error.message : "上传失败，请检查网络后重试",
+        });
+      }
+    },
+    [isLive],
+  );
 
   const handleSend = useCallback(
     async (text: string) => {
@@ -542,9 +677,12 @@ export default function ConsultPage() {
         streaming={streaming}
         timeline={timeline}
         memories={runMemories}
+        upload={upload}
         highlight={highlight}
         onSend={(text) => void handleSend(text)}
         onStop={handleStop}
+        onUpload={(file) => void handleReportFile(file)}
+        onDismissUpload={() => setUpload(null)}
         onNew={startNewSession}
         onCitationClick={(citation) => focusCitationCard(citation)}
         onOpenSessions={() => setMobilePanel("sessions")}
